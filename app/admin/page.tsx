@@ -23,15 +23,16 @@ interface OrderItem {
 interface Order {
   id: string;
   user: { name: string; email: string };
-  restaurant: { name: string };
+  restaurant: { id: string; name: string };
   items: OrderItem[];
-  status: string;
   createdAt: string;
 }
 
 interface Restaurant {
   id: string;
   name: string;
+  phone?: string | null;
+  address?: string | null;
   createdAt?: string;
   menuItems?: MenuItem[];
   menuUrl?: string | null;
@@ -75,10 +76,13 @@ function AdminDashboard() {
   const [newRestaurant, setNewRestaurant] = useState({ name: "", menuUrl: "" });
   const [creatingRestaurant, setCreatingRestaurant] = useState(false);
   const [updatingWeeklyRestaurant, setUpdatingWeeklyRestaurant] = useState(false);
-  const [togglingOutOfOffice, setTogglingOutOfOffice] = useState<string | null>(null);
+  const [updatingUserStatus, setUpdatingUserStatus] = useState<string | null>(null);
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
-  const [editFormData, setEditFormData] = useState({ name: "", email: "", role: "" });
+  const [editFormData, setEditFormData] = useState({ name: "", email: "", role: "", password: "" });
   const [showCreatePassword, setShowCreatePassword] = useState(false);
+  const weeklyOrders = weeklyRestaurant
+    ? orders.filter((order) => order.restaurant.id === weeklyRestaurant.id)
+    : [];
 
   useEffect(() => {
     if (!isLoading && !session?.user) {
@@ -219,6 +223,25 @@ function AdminDashboard() {
     }
   };
 
+  const handleDeleteOrder = async (orderId: string) => {
+    if (!confirm("Are you sure you want to delete this order?")) {
+      return;
+    }
+
+    try {
+      const response = await fetch(`/api/orders/${orderId}`, { method: "DELETE" });
+      if (response.ok) {
+        setOrders((currentOrders) => currentOrders.filter((order) => order.id !== orderId));
+      } else {
+        const error = await response.json();
+        alert("Failed to delete order: " + error.error);
+      }
+    } catch (error) {
+      console.error("Error deleting order:", error);
+      alert("An error occurred while deleting the order");
+    }
+  };
+
   const handleUpdateWeeklyRestaurant = async (restaurantId: string) => {
     setUpdatingWeeklyRestaurant(true);
 
@@ -245,13 +268,35 @@ function AdminDashboard() {
     }
   };
 
-  const handleToggleOutOfOffice = async (userId: string, currentStatus: boolean) => {
-    setTogglingOutOfOffice(userId);
+  const handleRemoveWeeklyRestaurant = async () => {
+    if (!weeklyRestaurant || !confirm("Remove the current restaurant of the week? Employees will not be able to place orders until another restaurant is selected.")) {
+      return;
+    }
+
+    setUpdatingWeeklyRestaurant(true);
+    try {
+      const response = await fetch("/api/restaurant-of-week", { method: "DELETE" });
+      if (response.ok) {
+        setWeeklyRestaurant(null);
+      } else {
+        const error = await response.json();
+        alert("Failed to remove restaurant of the week: " + error.error);
+      }
+    } catch (error) {
+      console.error("Error removing weekly restaurant:", error);
+      alert("An error occurred while removing the restaurant of the week");
+    } finally {
+      setUpdatingWeeklyRestaurant(false);
+    }
+  };
+
+  const handleUpdateOutOfOffice = async (userId: string, outOfOffice: boolean) => {
+    setUpdatingUserStatus(userId);
     try {
       const response = await fetch(`/api/users/${userId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ outOfOffice: !currentStatus }),
+        body: JSON.stringify({ outOfOffice }),
       });
 
       if (response.ok) {
@@ -264,13 +309,13 @@ function AdminDashboard() {
       console.error("Error updating user status:", error);
       alert("An error occurred while updating user status");
     } finally {
-      setTogglingOutOfOffice(null);
+      setUpdatingUserStatus(null);
     }
   };
 
   const handleEditUser = (user: User) => {
     setEditingUserId(user.id);
-    setEditFormData({ name: user.name, email: user.email, role: user.role });
+    setEditFormData({ name: user.name, email: user.email, role: user.role, password: "" });
   };
 
   const handleSaveEditUser = async (e: React.FormEvent) => {
@@ -278,17 +323,18 @@ function AdminDashboard() {
     if (!editingUserId) return;
 
     try {
+      const { password, ...userDetails } = editFormData;
       const response = await fetch(`/api/users/${editingUserId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(editFormData),
+        body: JSON.stringify(password ? { ...userDetails, password } : userDetails),
       });
 
       if (response.ok) {
         const updatedUser = await response.json();
         setUsers(users.map((u) => (u.id === editingUserId ? updatedUser : u)));
         setEditingUserId(null);
-        setEditFormData({ name: "", email: "", role: "" });
+        setEditFormData({ name: "", email: "", role: "", password: "" });
         alert("User updated successfully!");
       } else {
         const error = await response.json();
@@ -302,22 +348,7 @@ function AdminDashboard() {
 
   const handleCancelEdit = () => {
     setEditingUserId(null);
-    setEditFormData({ name: "", email: "", role: "" });
-  };
-
-  const hasUserOrdered = (userId: string): boolean => {
-    return orders.some((order) => order.user.email === users.find((u) => u.id === userId)?.email);
-  };
-
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case "pending":
-        return "bg-yellow-100 text-yellow-800";
-      case "confirmed":
-        return "bg-blue-100 text-blue-800";
-      default:
-        return "bg-gray-100 text-gray-800";
-    }
+    setEditFormData({ name: "", email: "", role: "", password: "" });
   };
 
   const getRoleColor = (role: string) => {
@@ -370,13 +401,37 @@ function AdminDashboard() {
         {/* Restaurant of the Week */}
         <div className="bg-white rounded-lg shadow p-6 mb-8">
           <h2 className="text-lg font-semibold text-gray-900 mb-4">Restaurant of the Week</h2>
+          <p className="text-sm text-gray-500 mb-4">The selection resets every Wednesday at 5:00 PM Pacific Time.</p>
           <div className="flex items-center gap-4">
             <div className="flex-1">
               {weeklyRestaurant ? (
                 <div>
                   <p className="text-gray-600 text-sm">Currently Selected:</p>
                   <p className="text-xl font-semibold text-gray-900">{weeklyRestaurant.name}</p>
+                  {weeklyRestaurant.address && (
+                    <a
+                      href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(weeklyRestaurant.address)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="block text-sm text-gray-600 hover:text-indigo-600"
+                    >
+                      {weeklyRestaurant.address}
+                    </a>
+                  )}
+                  {weeklyRestaurant.phone && (
+                    <a href={`tel:${weeklyRestaurant.phone}`} className="block text-sm text-gray-600 hover:text-indigo-600">
+                      {weeklyRestaurant.phone}
+                    </a>
+                  )}
                   <p className="text-sm text-gray-500 mt-1">{weeklyRestaurant.menuItems?.length || 0} menu items</p>
+                  <button
+                    type="button"
+                    onClick={handleRemoveWeeklyRestaurant}
+                    disabled={updatingWeeklyRestaurant}
+                    className="mt-2 text-sm font-medium text-red-600 hover:text-red-700 disabled:opacity-50"
+                  >
+                    Remove current restaurant
+                  </button>
                 </div>
               ) : (
                 <p className="text-gray-600">No restaurant selected for this week</p>
@@ -407,7 +462,7 @@ function AdminDashboard() {
         {/* Stats */}
         <div className="bg-white rounded-lg shadow p-6 mb-8">
           <p className="text-gray-600 text-sm font-medium">Total Orders</p>
-          <p className="text-3xl font-bold text-gray-900 mt-2">{orders.length}</p>
+          <p className="text-3xl font-bold text-gray-900 mt-2">{weeklyOrders.length}</p>
         </div>
 
         {/* Tabs */}
@@ -420,7 +475,7 @@ function AdminDashboard() {
                 : "text-gray-600 hover:text-gray-900"
             }`}
           >
-            Orders ({orders.length})
+            Orders ({weeklyOrders.length})
           </button>
           <button
             onClick={() => setActiveTab("restaurants")}
@@ -460,9 +515,6 @@ function AdminDashboard() {
                     Items
                   </th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">
-                    Status
-                  </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">
                     Date
                   </th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">
@@ -471,7 +523,13 @@ function AdminDashboard() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-200">
-                {orders.map((order) => (
+                {weeklyOrders.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="px-6 py-8 text-center text-sm text-gray-500">
+                      No orders for the selected restaurant this week.
+                    </td>
+                  </tr>
+                ) : weeklyOrders.map((order) => (
                   <tr key={order.id}>
                     <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
                       {order.user.name}
@@ -482,21 +540,22 @@ function AdminDashboard() {
                     <td className="px-6 py-4 text-sm text-gray-600">
                       {order.items.reduce((sum, item) => sum + item.quantity, 0)} items
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm">
-                      <span className={`px-3 py-1 rounded-full text-xs font-medium ${getStatusColor(order.status)}`}>
-                        {order.status}
-                      </span>
-                    </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
                       {new Date(order.createdAt).toLocaleDateString()}
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm">
+                    <td className="px-6 py-4 whitespace-nowrap text-sm space-x-3">
                       <Link
                         href={`/orders/${order.id}`}
                         className="text-indigo-600 hover:text-indigo-700 font-medium"
                       >
                         View
                       </Link>
+                      <button
+                        onClick={() => handleDeleteOrder(order.id)}
+                        className="text-red-600 hover:text-red-700 font-medium"
+                      >
+                        Delete
+                      </button>
                     </td>
                   </tr>
                 ))}
@@ -643,6 +702,8 @@ function AdminDashboard() {
                     className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-gray-900"
                     style={{ color: '#1f2937', paddingRight: '2.5rem' }}
                     required
+                    minLength={4}
+                    maxLength={20}
                     disabled={creatingUser}
                   />
                   <button
@@ -717,6 +778,16 @@ function AdminDashboard() {
                     <option value="employee">Employee</option>
                     <option value="admin">Admin</option>
                   </select>
+                  <input
+                    type="password"
+                    placeholder="New Password (optional)"
+                    value={editFormData.password}
+                    onChange={(e) => setEditFormData({ ...editFormData, password: e.target.value })}
+                    className="col-span-2 px-3 py-2 border border-gray-300 rounded-md text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                    autoComplete="new-password"
+                    minLength={4}
+                    maxLength={20}
+                  />
                   <div className="col-span-2 flex gap-2">
                     <button
                       type="submit"
@@ -751,9 +822,6 @@ function AdminDashboard() {
                       Role
                     </th>
                     <th className="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">
-                      Ordered
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">
                       Status
                     </th>
                     <th className="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">
@@ -779,26 +847,18 @@ function AdminDashboard() {
                         </span>
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap text-sm">
-                        {hasUserOrdered(user.id) ? (
-                          <span className="px-3 py-1 rounded-full text-xs font-medium bg-green-100 text-green-800">
-                            Ordered
-                          </span>
-                        ) : (
-                          <span className="text-gray-400">—</span>
-                        )}
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap text-sm">
-                        <button
-                          onClick={() => handleToggleOutOfOffice(user.id, user.outOfOffice)}
-                          disabled={togglingOutOfOffice === user.id}
-                          className={`px-3 py-1 rounded font-medium text-xs transition ${
-                            user.outOfOffice
-                              ? "bg-orange-100 text-orange-800 hover:bg-orange-200"
-                              : "bg-green-100 text-green-800 hover:bg-green-200"
-                          } ${togglingOutOfOffice === user.id ? "opacity-50 cursor-not-allowed" : ""}`}
+                        <select
+                          aria-label={`Status for ${user.name}`}
+                          value={user.outOfOffice ? "out-of-office" : "in-office"}
+                          onChange={(e) =>
+                            handleUpdateOutOfOffice(user.id, e.target.value === "out-of-office")
+                          }
+                          disabled={updatingUserStatus === user.id}
+                          className="px-3 py-1 border border-gray-300 rounded-md text-xs text-gray-900 disabled:opacity-50"
                         >
-                          {user.outOfOffice ? "Out of Office" : "In Office"}
-                        </button>
+                          <option value="in-office">In Office</option>
+                          <option value="out-of-office">Out of Office</option>
+                        </select>
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
                         {new Date(user.createdAt).toLocaleDateString()}

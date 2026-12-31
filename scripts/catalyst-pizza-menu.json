@@ -1,0 +1,108 @@
+{
+  "name": "Catalyst Pizza Co.",
+  "menuUrl": "https://www.catalystpizza.com/order",
+  "phone": "541-500-1300",
+  "address": "123 W Main St, Medford, OR 97501",
+  "items": [
+    {
+      "name": "4 Cheese",
+      "description": "Pizza. Starting at $17. Tomato sauce, mozzarella blend, Parmesan, olive oil, and basil.",
+      "price": 17
+    },
+    {
+      "name": "The 5 Boroughs",
+      "description": "Pizza. Starting at $23. Tomato sauce, mozzarella, pepperoni, sausage, mushrooms, red onion, olives, and basil.",
+      "price": 23
+    },
+    {
+      "name": "Bianca",
+      "description": "Pizza. Starting at $18. Garlic olive oil, whipped ricotta, fresh mozzarella, basil, and sea salt.",
+      "price": 18
+    },
+    {
+      "name": "Bianca Redux",
+      "description": "Pizza. Starting at $21. White pie with spinach, tomato, mushrooms, garlic, balsamic reduction, basil, and marinara.",
+      "price": 21
+    },
+    {
+      "name": "The Break Down",
+      "description": "Pizza. Starting at $23. Detroit-style pie with spinach, mozzarella, bacon, artichoke hearts, and goathorn pepper pimento cheese.",
+      "price": 23
+    },
+    {
+      "name": "Buffalo NY",
+      "description": "Pizza. Starting at $22. Grilled chicken, mozzarella, bacon, jalapeño, buffalo ranch, green onion, and Gorgonzola; no sauce base.",
+      "price": 22
+    },
+    {
+      "name": "Build Your Own",
+      "description": "Pizza. Starting at $21. Four-cheese base with three toppings included; additional toppings cost extra.",
+      "price": 21
+    },
+    {
+      "name": "Catalyst O.G.",
+      "description": "Pizza. Starting at $22. Garlic tomato sauce, mozzarella, fennel sausage, cup-and-char pepperoni, Genoa salami, balsamic reduction, and pesto.",
+      "price": 22
+    },
+    {
+      "name": "Character Zero",
+      "description": "Pizza. Starting at $21. Tomato sauce, garlic, cupping pepperoni, mushrooms, banana peppers, feta, and mozzarella.",
+      "price": 21
+    },
+    {
+      "name": "Cup n Char Pepperoni",
+      "description": "Pizza. Starting at $19. Tomato sauce, mozzarella blend, cup-and-char pepperoni, Parmesan, olive oil, and basil.",
+      "price": 19
+    },
+    {
+      "name": "Escape From N.Y.",
+      "description": "Pizza. Starting at $22. BBQ sauce, chicken, bacon, Gouda, cheddar-mozzarella, and red and green onion.",
+      "price": 22
+    },
+    {
+      "name": "Gangster",
+      "description": "Pizza. Starting at $22. Vodka sauce, fennel sausage, cup-and-char pepperoni, garlic ricotta, mozzarella, hot honey, and basil.",
+      "price": 22
+    },
+    {
+      "name": "House Hog",
+      "description": "Pizza. Starting at $23. Garlic tomato sauce, mozzarella, pepperoni, salami, sausage, capicola, bacon, and basil.",
+      "price": 23
+    },
+    {
+      "name": "Mindless Pickle",
+      "description": "Pizza. Starting at $23. Tomato sauce, dill pickles, bacon, red onion, Gouda, mozzarella, BBQ drizzle, and ranch.",
+      "price": 23
+    },
+    {
+      "name": "Mr. Miner",
+      "description": "Pizza. Starting at $22. Meatballs, vodka sauce, garlic, Romano, mozzarella, goathorn peppers, and basil.",
+      "price": 22
+    },
+    {
+      "name": "Pharmers",
+      "description": "Pizza. Starting at $21. Garlic tomato sauce, mozzarella, spinach, mushrooms, red onion, artichoke, roasted pepper, olives, feta, and pesto.",
+      "price": 21
+    },
+    {
+      "name": "Queen",
+      "description": "Pizza. Starting at $18. Margherita-style pie with tomato sauce, shredded and fresh mozzarella, tomato, Parmesan, Romano, basil, and garlic oil.",
+      "price": 18
+    },
+    {
+      "name": "Seas of Cheese",
+      "description": "Pizza. Starting at $22. Spicy vodka sauce, whole-milk and fresh mozzarella, burrata, Romano, and basil.",
+      "price": 22
+    },
+    {
+      "name": "Tourist",
+      "description": "Pizza. Starting at $22. Tomato sauce, capicola, bacon, pineapple, mozzarella, red onion, jalapeño, and basil.",
+      "price": 22
+    },
+    {
+      "name": "The Catalyst Hawaiian",
+      "description": "Pizza. Starting at $22. Hand-stretched dough with smoky ham, pineapple, and cheese.",
+      "price": 22
+    }
+  ]
+}

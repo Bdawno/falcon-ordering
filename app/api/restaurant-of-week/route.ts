@@ -1,4 +1,4 @@
-import { restaurants, getWeeklyRestaurant, setWeeklyRestaurant } from "@/app/lib/db";
+import { restaurants, getWeeklyRestaurant, setWeeklyRestaurant, clearWeeklyRestaurant } from "@/app/lib/db";
 import { NextResponse, NextRequest } from "next/server";
 import { getSessionUser } from "@/app/lib/session";
 
@@ -57,6 +57,24 @@ export async function POST(request: NextRequest) {
     console.error("Error setting weekly restaurant:", error);
     return NextResponse.json(
       { error: "Failed to set weekly restaurant" },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(request: NextRequest) {
+  try {
+    const session = getSessionUser(request);
+    if (!session || session.role !== "admin") {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    clearWeeklyRestaurant();
+    return NextResponse.json({ success: true });
+  } catch (error) {
+    console.error("Error removing weekly restaurant:", error);
+    return NextResponse.json(
+      { error: "Failed to remove weekly restaurant" },
       { status: 500 }
     );
   }

@@ -1,7 +1,23 @@
-import { db, orders, orderItems, users, restaurants, menuItems } from "@/app/lib/db";
+import {
+  db,
+  orders,
+  orderItems,
+  users,
+  restaurants,
+  menuItems,
+  getWeeklyRestaurant,
+} from "@/app/lib/db";
 import { NextResponse, NextRequest } from "next/server";
 import { randomUUID } from "crypto";
 import { getSessionUser } from "@/app/lib/session";
+
+const SPICE_LEVELS = ["No Spice", "Lite Mild", "Mild", "Medium", "Hot", "Extra Hot"] as const;
+
+const isSpiceLevel = (value: unknown): value is (typeof SPICE_LEVELS)[number] =>
+  typeof value === "string" && SPICE_LEVELS.some((level) => level === value);
+
+const requiresSpiceLevel = (restaurantName: string) =>
+  restaurantName.normalize("NFKC").replace(/[’‘]/g, "'").toLowerCase().includes("dave's hot chicken");
 
 export async function GET(request: NextRequest) {
   try {
@@ -84,6 +100,14 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Invalid request data" }, { status: 400 });
     }
 
+    const weeklyRestaurant = getWeeklyRestaurant() as { id: string } | null;
+    if (!weeklyRestaurant || weeklyRestaurant.id !== restaurantId) {
+      return NextResponse.json(
+        { error: "The selected restaurant has changed. Refresh the page before ordering." },
+        { status: 400 }
+      );
+    }
+
     const restaurant = restaurants.findWithMenuItems(restaurantId) as
       | { id: string; name: string }
       | null;
@@ -102,6 +126,7 @@ export async function POST(request: NextRequest) {
       specialRequests?: string;
       price: number;
     }> = [];
+    const spiceLevelRequired = requiresSpiceLevel(restaurant.name);
 
     for (const item of items) {
       if (!item || typeof item !== "object") {
@@ -111,6 +136,7 @@ export async function POST(request: NextRequest) {
         menuItemId?: unknown;
         quantity?: unknown;
         specialRequests?: unknown;
+        spiceLevel?: unknown;
       };
       const price = typeof entry.menuItemId === "string" ? prices.get(entry.menuItemId) : undefined;
       if (
@@ -120,14 +146,22 @@ export async function POST(request: NextRequest) {
         (entry.quantity as number) < 1 ||
         (entry.quantity as number) > 99 ||
         (entry.specialRequests !== undefined &&
-          (typeof entry.specialRequests !== "string" || entry.specialRequests.length > 500))
+          (typeof entry.specialRequests !== "string" || entry.specialRequests.length > 500)) ||
+        (spiceLevelRequired && !isSpiceLevel(entry.spiceLevel)) ||
+        (entry.spiceLevel !== undefined && !isSpiceLevel(entry.spiceLevel))
       ) {
         return NextResponse.json({ error: "Invalid order item" }, { status: 400 });
       }
+      const spiceLevel = isSpiceLevel(entry.spiceLevel) ? entry.spiceLevel : undefined;
+      const userSpecialRequests =
+        typeof entry.specialRequests === "string" ? entry.specialRequests : undefined;
+      const specialRequests = spiceLevelRequired
+        ? `Spice level: ${spiceLevel}${userSpecialRequests ? `\n${userSpecialRequests}` : ""}`
+        : userSpecialRequests;
       validatedItems.push({
         menuItemId: entry.menuItemId,
         quantity: entry.quantity as number,
-        specialRequests: entry.specialRequests as string | undefined,
+        specialRequests,
         price,
       });
     }

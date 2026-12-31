@@ -61,7 +61,8 @@ export async function POST(request: NextRequest) {
       !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail) ||
       !normalizedName ||
       typeof password !== "string" ||
-      password.length < 8 ||
+      password.length < 4 ||
+      password.length > 20 ||
       (userRole !== "employee" && userRole !== "admin")
     ) {
       return NextResponse.json({ error: "Invalid user data" }, { status: 400 });

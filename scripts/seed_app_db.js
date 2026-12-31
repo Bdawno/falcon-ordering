@@ -3,19 +3,34 @@ async function main() {
     { default: Database },
     { randomUUID },
     { default: path },
+    { default: catalystMenu },
   ] = await Promise.all([
     import("better-sqlite3"),
     import("node:crypto"),
     import("node:path"),
+    import("./catalyst-pizza-menu.json", { with: { type: "json" } }),
   ]);
   const db = new Database(path.join(process.cwd(), "dev.db"));
+  const restaurantColumns = db.pragma("table_info(Restaurant)");
+  if (!restaurantColumns.some((column) => column.name === "phone")) {
+    db.exec("ALTER TABLE Restaurant ADD COLUMN phone TEXT");
+  }
+  if (!restaurantColumns.some((column) => column.name === "address")) {
+    db.exec("ALTER TABLE Restaurant ADD COLUMN address TEXT");
+  }
 
-  function createRestaurant(id, name, menuUrl) {
+  function createRestaurant(id, name, menuUrl, contact = {}) {
     const existing = db.prepare("SELECT id FROM Restaurant WHERE name = ?").get(name);
-    if (existing) return existing.id;
+    if (existing) {
+      if (contact.phone || contact.address) {
+        db.prepare("UPDATE Restaurant SET phone = ?, address = ? WHERE id = ?")
+          .run(contact.phone || null, contact.address || null, existing.id);
+      }
+      return existing.id;
+    }
     db.prepare(
-      "INSERT INTO Restaurant (id, name, menuUrl, createdAt, updatedAt) VALUES (?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
-    ).run(id, name, menuUrl || null);
+      "INSERT INTO Restaurant (id, name, menuUrl, phone, address, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
+    ).run(id, name, menuUrl || null, contact.phone || null, contact.address || null);
     return id;
   }
 
@@ -86,6 +101,16 @@ async function main() {
   ];
   for (const [name, desc, price] of davesItems) {
     createMenuItem(randomUUID(), davesActualId, name, desc, price);
+  }
+
+  const catalystId = createRestaurant(randomUUID(), catalystMenu.name, catalystMenu.menuUrl, {
+    phone: catalystMenu.phone,
+    address: catalystMenu.address,
+  });
+  const catalystPizzaItems = catalystMenu.items.filter((item) => item.description.startsWith("Pizza."));
+  db.prepare("DELETE FROM MenuItem WHERE restaurantId = ? AND description NOT LIKE 'Pizza.%'").run(catalystId);
+  for (const item of catalystPizzaItems) {
+    createMenuItem(randomUUID(), catalystId, item.name, item.description, item.price);
   }
 
   console.log('Seeded app dev.db with sample restaurants and menu items');

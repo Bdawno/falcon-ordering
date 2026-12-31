@@ -1,11 +1,11 @@
-import { users, orders, restaurants } from "@/app/lib/db";
+import { users, orders, getWeeklyRestaurant } from "@/app/lib/db";
 import { NextResponse, NextRequest } from "next/server";
 import { getSessionUser } from "@/app/lib/session";
 
 export async function GET(request: NextRequest) {
   try {
     const session = getSessionUser(request);
-    if (!session || session.role !== "admin") {
+    if (!session) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
@@ -15,32 +15,31 @@ export async function GET(request: NextRequest) {
       email: string;
       outOfOffice: number | boolean;
     }>;
+    const weeklyRestaurant = getWeeklyRestaurant() as { id: string; name: string } | null;
 
     const enrichedUsers = allUsers.map((user) => {
       const userOrders = orders.findByUser(user.id) as Array<{
         id: string;
-        status: string;
+        restaurantId: string;
         createdAt: string | null;
       }>;
-      const latestOrder = userOrders[0] || null;
+      const currentRestaurantOrder = weeklyRestaurant
+        ? userOrders.find((order) => order.restaurantId === weeklyRestaurant.id)
+        : null;
 
-      let confirmedOrderDetails = null;
-      if (latestOrder?.status === "confirmed") {
-        const orderWithItems = orders.withItems(latestOrder.id) as
+      let latestOrderDetails = null;
+      if (currentRestaurantOrder && weeklyRestaurant) {
+        const orderWithItems = orders.withItems(currentRestaurantOrder.id) as
           | {
               id: string;
-              restaurantId: string;
               createdAt: string;
               items: unknown[];
             }
           | null;
         if (orderWithItems) {
-          const restaurant = (restaurants.findAll() as Array<{ id: string; name: string }>).find(
-            (r) => r.id === orderWithItems.restaurantId
-          );
-          confirmedOrderDetails = {
+          latestOrderDetails = {
             id: orderWithItems.id,
-            restaurant: restaurant?.name || "Unknown",
+            restaurant: weeklyRestaurant.name,
             items: orderWithItems.items || [],
             createdAt: orderWithItems.createdAt,
           };
@@ -52,9 +51,7 @@ export async function GET(request: NextRequest) {
         name: user.name,
         email: user.email,
         outOfOffice: user.outOfOffice === 1 || user.outOfOffice === true,
-        latestOrderStatus: latestOrder?.status || "no order",
-        confirmedOrderDetails: confirmedOrderDetails,
-        lastOrderDate: latestOrder?.createdAt || null,
+        latestOrderDetails,
       };
     });
 

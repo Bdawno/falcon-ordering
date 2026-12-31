@@ -1,11 +1,12 @@
 import { users } from "@/app/lib/db";
 import { NextResponse, NextRequest } from "next/server";
+import bcrypt from "bcryptjs";
 import { getSessionUser } from "@/app/lib/session";
 
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const session = getSessionUser(request);
-    if (!session || session.role !== "admin") {
+    if (!session) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
@@ -13,19 +14,28 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     if (!body || typeof body !== "object") {
       return NextResponse.json({ error: "Invalid user data" }, { status: 400 });
     }
-    const { outOfOffice, name, email, role } = body as {
+    const { outOfOffice, name, email, role, password } = body as {
       outOfOffice?: unknown;
       name?: unknown;
       email?: unknown;
       role?: unknown;
+      password?: unknown;
     };
     const { id: userId } = await params;
+    const selfStatusUpdate =
+      session.id === userId &&
+      Object.keys(body).length === 1 &&
+      "outOfOffice" in body;
+    if (session.role !== "admin" && !selfStatusUpdate) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
 
     if (
       outOfOffice === undefined &&
       name === undefined &&
       email === undefined &&
-      role === undefined
+      role === undefined &&
+      password === undefined
     ) {
       return NextResponse.json(
         { error: "At least one field is required" },
@@ -39,7 +49,9 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       (email !== undefined &&
         (typeof normalizedEmail !== "string" ||
           !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail))) ||
-      (role !== undefined && role !== "employee" && role !== "admin")
+      (role !== undefined && role !== "employee" && role !== "admin") ||
+      (password !== undefined &&
+        (typeof password !== "string" || password.length < 4 || password.length > 20))
     ) {
       return NextResponse.json({ error: "Invalid user data" }, { status: 400 });
     }
@@ -62,6 +74,9 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     }
 
     if (outOfOffice !== undefined) users.updateOutOfOffice(userId, outOfOffice);
+    if (typeof password === "string") {
+      users.updatePassword(userId, await bcrypt.hash(password, 10), true);
+    }
     users.update(userId, {
       ...(typeof name === "string" ? { name: name.trim() } : {}),
       ...(typeof normalizedEmail === "string" ? { email: normalizedEmail } : {}),

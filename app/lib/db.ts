@@ -17,6 +17,7 @@ export function initializeDatabase() {
       password TEXT NOT NULL,
       role TEXT NOT NULL DEFAULT 'employee',
       outOfOffice INTEGER NOT NULL DEFAULT 0,
+      mustChangePassword INTEGER NOT NULL DEFAULT 1,
       createdAt DATETIME DEFAULT CURRENT_TIMESTAMP
     );
 
@@ -24,6 +25,8 @@ export function initializeDatabase() {
       id TEXT PRIMARY KEY,
       name TEXT UNIQUE NOT NULL,
       menuUrl TEXT,
+      phone TEXT,
+      address TEXT,
       createdAt DATETIME DEFAULT CURRENT_TIMESTAMP,
       updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP
     );
@@ -72,6 +75,19 @@ export function initializeDatabase() {
     CREATE INDEX IF NOT EXISTS idx_menuitem_restaurant ON MenuItem(restaurantId);
     CREATE INDEX IF NOT EXISTS idx_orderitem_order ON OrderItem(orderId);
   `);
+
+  const userColumns = db.pragma("table_info(User)") as Array<{ name: string }>;
+  if (!userColumns.some((column) => column.name === "mustChangePassword")) {
+    db.exec("ALTER TABLE User ADD COLUMN mustChangePassword INTEGER NOT NULL DEFAULT 1");
+  }
+
+  const restaurantColumns = db.pragma("table_info(Restaurant)") as Array<{ name: string }>;
+  if (!restaurantColumns.some((column) => column.name === "phone")) {
+    db.exec("ALTER TABLE Restaurant ADD COLUMN phone TEXT");
+  }
+  if (!restaurantColumns.some((column) => column.name === "address")) {
+    db.exec("ALTER TABLE Restaurant ADD COLUMN address TEXT");
+  }
 }
 
 // Helper functions for CRUD operations
@@ -97,6 +113,10 @@ export const users = {
   updateOutOfOffice: (id: string, outOfOffice: boolean) => {
     const stmt = db.prepare("UPDATE User SET outOfOffice = ? WHERE id = ?");
     return stmt.run(outOfOffice ? 1 : 0, id);
+  },
+  updatePassword: (id: string, password: string, mustChangePassword = true) => {
+    const stmt = db.prepare("UPDATE User SET password = ?, mustChangePassword = ? WHERE id = ?");
+    return stmt.run(password, mustChangePassword ? 1 : 0, id);
   },
   update: (id: string, data: { name?: string; email?: string; role?: string }) => {
     const updates: string[] = [];
@@ -124,9 +144,17 @@ export const users = {
 };
 
 export const restaurants = {
-  create: (data: { id: string; name: string; menuUrl?: string | null }) => {
-    const stmt = db.prepare("INSERT INTO Restaurant (id, name, menuUrl) VALUES (?, ?, ?)");
-    return stmt.run(data.id, data.name, data.menuUrl || null);
+  create: (data: {
+    id: string;
+    name: string;
+    menuUrl?: string | null;
+    phone?: string | null;
+    address?: string | null;
+  }) => {
+    const stmt = db.prepare(
+      "INSERT INTO Restaurant (id, name, menuUrl, phone, address) VALUES (?, ?, ?, ?, ?)"
+    );
+    return stmt.run(data.id, data.name, data.menuUrl || null, data.phone || null, data.address || null);
   },
   findAll: () => {
     const stmt = db.prepare("SELECT * FROM Restaurant ORDER BY name");
@@ -208,6 +236,9 @@ export const orders = {
     const stmt = db.prepare('UPDATE "Order" SET status = ?, updatedAt = CURRENT_TIMESTAMP WHERE id = ?');
     return stmt.run(status, id);
   },
+  delete: (id: string) => {
+    return db.prepare('DELETE FROM "Order" WHERE id = ?').run(id);
+  },
   withItems: (orderId: string) => {
     const order = orders.findById(orderId);
     if (!order) return null;
@@ -271,21 +302,125 @@ export const settings = {
     const result = stmt.get(key) as { value: string } | undefined;
     return result?.value || null;
   },
+  getUpdatedAt: (key: string) => {
+    const stmt = db.prepare("SELECT updatedAt FROM Setting WHERE key = ?");
+    const result = stmt.get(key) as { updatedAt: string } | undefined;
+    return result?.updatedAt || null;
+  },
   set: (key: string, value: string) => {
     const stmt = db.prepare(
       "INSERT OR REPLACE INTO Setting (key, value, updatedAt) VALUES (?, ?, CURRENT_TIMESTAMP)"
     );
     return stmt.run(key, value);
   },
+  delete: (key: string) => {
+    const stmt = db.prepare("DELETE FROM Setting WHERE key = ?");
+    return stmt.run(key);
+  },
+};
+
+const pacificDateFormatter = new Intl.DateTimeFormat("en-US", {
+  timeZone: "America/Los_Angeles",
+  year: "numeric",
+  month: "numeric",
+  day: "numeric",
+  hour: "numeric",
+  minute: "numeric",
+  hourCycle: "h23",
+});
+
+const getPacificDateParts = (date: Date) => {
+  const parts = pacificDateFormatter.formatToParts(date);
+  const getPart = (type: Intl.DateTimeFormatPartTypes) =>
+    Number(parts.find((part) => part.type === type)?.value);
+
+  return {
+    year: getPart("year"),
+    month: getPart("month"),
+    day: getPart("day"),
+    hour: getPart("hour"),
+    minute: getPart("minute"),
+  };
+};
+
+const getPacificResetDate = (year: number, month: number, day: number) => {
+  const wallClockAsUtc = Date.UTC(year, month - 1, day, 17);
+  const pacificParts = getPacificDateParts(new Date(wallClockAsUtc));
+  const pacificTimeAsUtc = Date.UTC(
+    pacificParts.year,
+    pacificParts.month - 1,
+    pacificParts.day,
+    pacificParts.hour,
+    pacificParts.minute
+  );
+  return new Date(wallClockAsUtc - (pacificTimeAsUtc - wallClockAsUtc));
+};
+
+const getNextWeeklyRestaurantReset = (now: Date) => {
+  const { year, month, day } = getPacificDateParts(now);
+  const currentPacificDate = new Date(Date.UTC(year, month - 1, day));
+  const daysUntilWednesday = (3 - currentPacificDate.getUTCDay() + 7) % 7;
+  let resetDate = getPacificResetDate(year, month, day + daysUntilWednesday);
+
+  if (resetDate <= now) {
+    resetDate = getPacificResetDate(year, month, day + daysUntilWednesday + 7);
+  }
+
+  return resetDate;
 };
 
 export const getWeeklyRestaurant = () => {
   const restaurantId = settings.get("weekly_restaurant_id");
   if (!restaurantId) return null;
+
+  const now = new Date();
+  const resetAtValue = settings.get("weekly_restaurant_reset_at");
+  if (!resetAtValue) {
+    const selectedAtValue = settings.getUpdatedAt("weekly_restaurant_id");
+    const selectedAt = selectedAtValue
+      ? new Date(`${selectedAtValue.replace(" ", "T")}Z`)
+      : now;
+    if (Number.isNaN(selectedAt.getTime())) {
+      throw new Error("Invalid weekly restaurant selection time");
+    }
+    const resetAt = getNextWeeklyRestaurantReset(selectedAt);
+    if (now >= resetAt) {
+      db.transaction(() => {
+        settings.delete("weekly_restaurant_id");
+        settings.delete("weekly_restaurant_reset_at");
+      })();
+      return null;
+    }
+    settings.set("weekly_restaurant_reset_at", resetAt.toISOString());
+  } else {
+    const resetAt = new Date(resetAtValue);
+    if (Number.isNaN(resetAt.getTime())) {
+      throw new Error("Invalid weekly restaurant reset time");
+    }
+    if (now >= resetAt) {
+      db.transaction(() => {
+        settings.delete("weekly_restaurant_id");
+        settings.delete("weekly_restaurant_reset_at");
+      })();
+      return null;
+    }
+  }
+
   const restaurant = restaurants.findWithMenuItems(restaurantId);
   return restaurant;
 };
 
 export const setWeeklyRestaurant = (restaurantId: string) => {
-  return settings.set("weekly_restaurant_id", restaurantId);
+  const resetAt = getNextWeeklyRestaurantReset(new Date()).toISOString();
+  return db.transaction(() => {
+    settings.set("weekly_restaurant_id", restaurantId);
+    settings.set("weekly_restaurant_reset_at", resetAt);
+  })();
+};
+
+export const clearWeeklyRestaurant = () => {
+  return db.transaction(() => {
+    settings.delete("weekly_restaurant_id");
+    settings.delete("weekly_restaurant_reset_at");
+  })();
 };

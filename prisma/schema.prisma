@@ -12,6 +12,7 @@ model User {
   name      String
   password  String
   role      String     @default("employee") // "employee" or "admin"
+  mustChangePassword Boolean @default(true)
   createdAt DateTime   @default(now())
   updatedAt DateTime   @updatedAt
   orders    Order[]
@@ -21,6 +22,8 @@ model Restaurant {
   id        String     @id @default(cuid())
   name      String     @unique
   menuUrl   String?
+  phone     String?
+  address   String?
   menuItems MenuItem[]
   orders    Order[]
   createdAt DateTime   @default(now())

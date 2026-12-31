@@ -54,7 +54,8 @@ export default function LoginPage() {
         const data = await response.json();
         setError(data.error || "Login failed");
       } else {
-        router.push("/orders");
+        const data = await response.json();
+        router.push(data.user?.mustChangePassword ? "/change-password" : "/orders");
       }
     } catch {
       setError("An error occurred during sign in");

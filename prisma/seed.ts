@@ -1,6 +1,7 @@
 import { PrismaClient } from "@prisma/client";
 import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
 import bcrypt from "bcryptjs";
+import catalystMenu from "../scripts/catalyst-pizza-menu.json";
 
 const prisma = new PrismaClient({
   adapter: new PrismaBetterSqlite3({
@@ -20,6 +21,7 @@ async function main() {
   }
 
   // Create restaurants
+  const catalystPizzaItems = catalystMenu.items.filter((item) => item.description.startsWith("Pizza."));
   await prisma.restaurant.upsert({
     where: { name: "Chipotle" },
     update: {},
@@ -76,6 +78,23 @@ async function main() {
           { name: "Vito", description: "Italian meats and cheese", price: 8.5 },
         ],
       },
+    },
+  });
+
+  await prisma.restaurant.upsert({
+    where: { name: catalystMenu.name },
+    update: {
+      menuUrl: catalystMenu.menuUrl,
+      phone: catalystMenu.phone,
+      address: catalystMenu.address,
+      menuItems: { deleteMany: { name: { notIn: catalystPizzaItems.map((item) => item.name) } } },
+    },
+    create: {
+      name: catalystMenu.name,
+      menuUrl: catalystMenu.menuUrl,
+      phone: catalystMenu.phone,
+      address: catalystMenu.address,
+      menuItems: { create: catalystPizzaItems },
     },
   });
 

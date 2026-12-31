@@ -12,53 +12,37 @@ interface OrderItem {
   specialRequests?: string;
 }
 
-interface Order {
-  id: string;
-  user: { name: string; email: string };
-  restaurant: { name: string };
-  items: OrderItem[];
-  status: string;
-  createdAt: string;
-}
-
 interface EmployeeOrderStatus {
   id: string;
   name: string;
   email: string;
   outOfOffice: boolean;
-  latestOrderStatus: string;
-  confirmedOrderDetails: {
+  latestOrderDetails: {
     id: string;
     restaurant: string;
     items: OrderItem[];
     createdAt: string;
   } | null;
-  lastOrderDate: string | null;
+}
+
+interface SelectedRestaurant {
+  name: string;
+  address?: string | null;
+  phone?: string | null;
 }
 
 export default function OrdersPage() {
   const { session, isLoading } = useAuth();
   const router = useRouter();
-  const [orders, setOrders] = useState<Order[]>([]);
   const [employees, setEmployees] = useState<EmployeeOrderStatus[]>([]);
+  const [updatingOfficeStatus, setUpdatingOfficeStatus] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-
-  const fetchOrders = useCallback(async () => {
-    try {
-      // Fetch both pending and confirmed orders (active orders)
-      const pendingRes = await fetch(`/api/orders?status=pending`);
-      const confirmedRes = await fetch(`/api/orders?status=confirmed`);
-      const pendingData = pendingRes.ok ? await pendingRes.json() : [];
-      const confirmedData = confirmedRes.ok ? await confirmedRes.json() : [];
-      const data: Order[] = [...pendingData, ...confirmedData];
-      
-      setOrders(data);
-    } catch (error) {
-      console.error("Error fetching orders:", error);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const [selectedRestaurant, setSelectedRestaurant] = useState<SelectedRestaurant | null>(null);
+  const [restaurantLoading, setRestaurantLoading] = useState(true);
+  const [restaurantLoadFailed, setRestaurantLoadFailed] = useState(false);
+  const sortedEmployees = [...employees].sort(
+    (first, second) => Number(first.outOfOffice) - Number(second.outOfOffice)
+  );
 
   const fetchEmployees = useCallback(async () => {
     try {
@@ -74,6 +58,50 @@ export default function OrdersPage() {
     }
   }, []);
 
+  const fetchSelectedRestaurant = useCallback(async () => {
+    try {
+      const res = await fetch("/api/restaurant-of-week");
+      if (!res.ok) {
+        throw new Error(`Failed to fetch selected restaurant: ${res.status}`);
+      }
+      const restaurant: SelectedRestaurant | null = await res.json();
+      setSelectedRestaurant(restaurant);
+    } catch (error) {
+      console.error("Error fetching selected restaurant:", error);
+      setRestaurantLoadFailed(true);
+    } finally {
+      setRestaurantLoading(false);
+    }
+  }, []);
+
+  const handleToggleOfficeStatus = async (userId: string, currentStatus: boolean) => {
+    setUpdatingOfficeStatus(userId);
+    try {
+      const response = await fetch(`/api/users/${userId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ outOfOffice: !currentStatus }),
+      });
+      if (!response.ok) {
+        const error = await response.json();
+        alert("Failed to update office status: " + error.error);
+        return;
+      }
+
+      const updatedUser = await response.json();
+      setEmployees((currentEmployees) => currentEmployees.map((employee) =>
+        employee.id === userId
+          ? { ...employee, outOfOffice: updatedUser.outOfOffice }
+          : employee
+      ));
+    } catch (error) {
+      console.error("Error updating office status:", error);
+      alert("An error occurred while updating office status");
+    } finally {
+      setUpdatingOfficeStatus(null);
+    }
+  };
+
   useEffect(() => {
     if (!isLoading && !session?.user) {
       router.push("/login");
@@ -83,15 +111,12 @@ export default function OrdersPage() {
   useEffect(() => {
     if (session?.user) {
       const timeout = window.setTimeout(() => {
-        if (session.user?.role === "admin") {
-          void fetchEmployees();
-        } else {
-          void fetchOrders();
-        }
+        void fetchEmployees();
+        void fetchSelectedRestaurant();
       }, 0);
       return () => window.clearTimeout(timeout);
     }
-  }, [session, fetchEmployees, fetchOrders]);
+  }, [session, fetchEmployees, fetchSelectedRestaurant]);
 
   if (isLoading) {
     return (
@@ -100,19 +125,6 @@ export default function OrdersPage() {
       </div>
     );
   }
-
-  const getOrderStatusColor = (status: string) => {
-    switch (status) {
-      case "pending":
-        return "bg-yellow-50 text-yellow-700 border border-yellow-200";
-      case "confirmed":
-        return "bg-blue-50 text-blue-700 border border-blue-200";
-      case "no order":
-        return "bg-gray-50 text-gray-600 border border-gray-200";
-      default:
-        return "bg-gray-50 text-gray-600 border border-gray-200";
-    }
-  };
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -159,146 +171,121 @@ export default function OrdersPage() {
           )}
         </div>
 
-        {/* Employees Dashboard (Admin Only) */}
-        {session?.user?.role === "admin" ? (
-          <>
-            {loading ? (
-              <div className="text-center py-8 text-gray-600">Loading employees...</div>
-            ) : employees.length === 0 ? (
-              <div className="text-center py-8 text-gray-600">No employees found</div>
-            ) : (
-              <div className="bg-white rounded-lg shadow overflow-hidden">
-                <table className="min-w-full divide-y divide-gray-200">
-                  <thead className="bg-gray-50">
-                    <tr>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                        Name
-                      </th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                        Office Status
-                      </th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                        Order Status
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="bg-white divide-y divide-gray-200">
-                    {employees.map((employee) => (
-                      <>
-                        <tr key={employee.id} className="hover:bg-gray-50">
-                          <td className="px-6 py-4 whitespace-nowrap">
-                            <div className="flex items-center gap-3">
-                              <div className="text-sm font-medium text-gray-900">{employee.name}</div>
-                              {employee.confirmedOrderDetails && (
-                                <div className="text-sm text-gray-600 truncate max-w-xs">
-                                  {employee.confirmedOrderDetails.items
-                                    .slice(0, 3)
-                                    .map((it) => `${it.quantity}x ${it.menuItem.name}`)
-                                    .join(", ")}{employee.confirmedOrderDetails.items.length > 3 ? "..." : ""}
-                                </div>
-                              )}
-                            </div>
-                          </td>
-                          <td className="px-6 py-4 whitespace-nowrap">
-                            <span className={`px-3 py-1 inline-flex text-xs leading-5 font-medium rounded ${getOrderStatusColor(employee.latestOrderStatus)}`}>
-                              {employee.latestOrderStatus.charAt(0).toUpperCase() + employee.latestOrderStatus.slice(1)}
-                            </span>
-                          </td>
-                          <td className="px-6 py-4 whitespace-nowrap">
-                            <span className={`px-3 py-1 inline-flex text-xs leading-5 font-medium rounded ${
-                              employee.outOfOffice
-                                ? "bg-red-100 text-red-800"
-                                : "bg-green-100 text-green-800"
-                            }`}>
-                              {employee.outOfOffice ? "Out of Office" : "In Office"}
-                            </span>
-                          </td>
-                        </tr>
-                        {/* Show confirmed order details in expanded row */}
-                        {employee.confirmedOrderDetails && (
-                          <tr key={`${employee.id}-order`} className="bg-blue-50">
-                            <td colSpan={3} className="px-6 py-4">
-                              <div className="ml-4">
-                                <p className="text-sm font-medium text-gray-900 mb-2">
-                                  📦 Order from {employee.confirmedOrderDetails.restaurant}
-                                </p>
-                                <ul className="space-y-1">
-                                  {employee.confirmedOrderDetails.items.map((item) => (
-                                    <li key={item.id} className="text-sm text-gray-600">
-                                      • {item.quantity}x {item.menuItem.name}
-                                      {item.specialRequests && (
-                                        <span className="text-gray-500 italic"> - {item.specialRequests}</span>
-                                      )}
-                                    </li>
-                                  ))}
-                                </ul>
-                              </div>
-                            </td>
-                          </tr>
-                        )}
-                      </>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </>
+        <section className="mb-6 rounded-lg bg-white p-6 shadow">
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-gray-500">
+            Selected Restaurant
+          </h2>
+          <p className="mt-1 text-2xl font-bold text-gray-900">
+            {restaurantLoading
+              ? "Loading..."
+              : restaurantLoadFailed
+                ? "Unable to load selected restaurant"
+                : selectedRestaurant?.name ?? "No restaurant selected"}
+          </p>
+          {selectedRestaurant?.address && (
+            <a
+              href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(selectedRestaurant.address)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-1 block text-sm text-gray-600 hover:text-indigo-600"
+            >
+              {selectedRestaurant.address}
+            </a>
+          )}
+          {selectedRestaurant?.phone && (
+            <a href={`tel:${selectedRestaurant.phone}`} className="mt-1 block text-sm text-gray-600 hover:text-indigo-600">
+              {selectedRestaurant.phone}
+            </a>
+          )}
+        </section>
+
+        {loading ? (
+          <div className="text-center py-8 text-gray-600">
+            {session?.user?.role === "admin" ? "Loading employees..." : "Loading your order..."}
+          </div>
+        ) : employees.length === 0 ? (
+          <div className="text-center py-8 text-gray-600">
+            {session?.user?.role === "admin" ? "No employees found" : "No user information found"}
+          </div>
         ) : (
-          <>
-            {/* Orders List */}
-            {loading ? (
-              <div className="text-center py-8 text-gray-600">Loading orders...</div>
-            ) : orders.length === 0 ? (
-              <div className="text-center py-8 text-gray-600">
-                No orders found
-              </div>
-            ) : (
-              <div className="grid gap-4">
-                {orders.map((order) => (
-                  <div key={order.id} className="bg-white rounded-lg shadow p-6">
-                    <div className="flex justify-between items-start mb-4">
-                      <div>
-                        <h3 className="text-lg font-semibold text-gray-900">
-                          {order.restaurant.name}
-                        </h3>
-                        <p className="text-sm text-gray-600">
-                          By {order.user.name} ({order.user.email})
-                        </p>
+          <div className="bg-white rounded-lg shadow overflow-hidden">
+            <table className="min-w-full divide-y divide-gray-200">
+              <thead className="bg-gray-50">
+                <tr>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    Name
+                  </th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    Order
+                  </th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    Office Status
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="bg-white divide-y divide-gray-200">
+                {sortedEmployees.map((employee) => (
+                  <tr
+                    key={employee.id}
+                    className={employee.outOfOffice
+                      ? "line-through decoration-2 decoration-black bg-gray-300 opacity-70"
+                      : "hover:bg-gray-50"}
+                  >
+                    <td className="px-6 py-4 whitespace-nowrap">
+                      <div className={`text-sm font-medium ${employee.outOfOffice ? "text-gray-500" : "text-gray-900"}`}>
+                        {employee.name}
                       </div>
-                    </div>
-
-                    <div className="mb-4">
-                      <p className="text-sm font-medium text-gray-700 mb-2">Items:</p>
-                      <ul className="space-y-1">
-                        {order.items.map((item) => (
-                          <li key={item.id} className="text-sm text-gray-600">
-                            • {item.quantity}x {item.menuItem.name}
-                            {item.specialRequests && (
-                              <span className="text-gray-500 italic"> - {item.specialRequests}</span>
-                            )}
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-
-                    <div className="flex justify-between items-center">
-                      <div>
-                        <p className="text-xs text-gray-500">
-                          {new Date(order.createdAt).toLocaleString()}
-                        </p>
-                      </div>
-                      <Link
-                        href={`/orders/${order.id}`}
-                        className="px-4 py-2 text-sm font-medium text-indigo-600 border border-indigo-600 rounded hover:bg-indigo-50"
-                      >
-                        View Details
-                      </Link>
-                    </div>
-                  </div>
+                    </td>
+                    <td className="px-6 py-4">
+                      {employee.latestOrderDetails ? (
+                        <div>
+                          <p className="text-sm font-medium text-gray-900 mb-1">
+                            {employee.latestOrderDetails.restaurant}
+                          </p>
+                          <ul className="space-y-1">
+                            {employee.latestOrderDetails.items.map((item) => (
+                              <li key={item.id} className="text-sm text-gray-600">
+                                {item.quantity}x {item.menuItem.name}
+                                {item.specialRequests && (
+                                  <span className="text-gray-500 italic"> - {item.specialRequests}</span>
+                                )}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ) : (
+                        <span className="text-sm text-gray-500">No order</span>
+                      )}
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap">
+                      {session?.user?.role === "admin" || employee.id === session?.user?.id ? (
+                        <button
+                          type="button"
+                          onClick={() => handleToggleOfficeStatus(employee.id, employee.outOfOffice)}
+                          disabled={updatingOfficeStatus === employee.id}
+                          className={`px-3 py-1 inline-flex text-xs leading-5 font-medium rounded disabled:opacity-50 ${
+                            employee.outOfOffice
+                              ? "bg-red-100 text-red-800 hover:bg-red-200"
+                              : "bg-green-100 text-green-800 hover:bg-green-200"
+                          }`}
+                        >
+                          {employee.outOfOffice ? "Out of Office" : "In Office"}
+                        </button>
+                      ) : (
+                        <span className={`px-3 py-1 inline-flex text-xs leading-5 font-medium rounded ${
+                          employee.outOfOffice
+                            ? "bg-red-100 text-red-800"
+                            : "bg-green-100 text-green-800"
+                        }`}>
+                          {employee.outOfOffice ? "Out of Office" : "In Office"}
+                        </span>
+                      )}
+                    </td>
+                  </tr>
                 ))}
-              </div>
-            )}
-          </>
+              </tbody>
+            </table>
+          </div>
         )}
       </main>
     </div>

@@ -13,6 +13,7 @@ export interface SessionUser {
   email: string;
   name: string;
   role: string;
+  mustChangePassword: boolean;
 }
 
 interface SessionPayload {
@@ -42,7 +43,7 @@ export function createSessionToken(userId: string) {
   return `${payload}.${sign(payload)}`;
 }
 
-export function getSessionUser(request: NextRequest): SessionUser | null {
+export function getSessionUser(request: NextRequest, allowPasswordChange = false): SessionUser | null {
   const token = request.cookies.get(SESSION_COOKIE)?.value;
   if (!token) return null;
 
@@ -71,11 +72,14 @@ export function getSessionUser(request: NextRequest): SessionUser | null {
   }
 
   const user = users.findById(session.userId) as
-    | { id: string; email: string; name: string; role: string }
+    | { id: string; email: string; name: string; role: string; mustChangePassword: number | boolean }
     | undefined;
   if (!user) return null;
 
-  return { id: user.id, email: user.email, name: user.name, role: user.role };
+  const mustChangePassword = user.mustChangePassword === 1 || user.mustChangePassword === true;
+  if (mustChangePassword && !allowPasswordChange) return null;
+
+  return { id: user.id, email: user.email, name: user.name, role: user.role, mustChangePassword };
 }
 
 export function setSessionCookie(response: NextResponse, userId: string) {

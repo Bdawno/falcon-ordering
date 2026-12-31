@@ -1,10 +1,12 @@
 async function main() {
-  const [{ PrismaClient }, { PrismaBetterSqlite3 }, bcryptModule] = await Promise.all([
+  const [{ PrismaClient }, { PrismaBetterSqlite3 }, bcryptModule, { default: catalystMenu }] = await Promise.all([
     import("@prisma/client"),
     import("@prisma/adapter-better-sqlite3"),
     import("bcryptjs"),
+    import("../scripts/catalyst-pizza-menu.json", { with: { type: "json" } }),
   ]);
   const bcrypt = bcryptModule.default;
+  const catalystPizzaItems = catalystMenu.items.filter((item) => item.description.startsWith("Pizza."));
   const prisma = new PrismaClient({
     adapter: new PrismaBetterSqlite3({
       url: process.env.DATABASE_URL || "file:./dev.db",
@@ -79,6 +81,23 @@ async function main() {
           { name: "Vito", description: "Italian meats and cheese", price: 8.5 },
         ],
       },
+    },
+  });
+
+  await prisma.restaurant.upsert({
+    where: { name: catalystMenu.name },
+    update: {
+      menuUrl: catalystMenu.menuUrl,
+      phone: catalystMenu.phone,
+      address: catalystMenu.address,
+      menuItems: { deleteMany: { name: { notIn: catalystPizzaItems.map((item) => item.name) } } },
+    },
+    create: {
+      name: catalystMenu.name,
+      menuUrl: catalystMenu.menuUrl,
+      phone: catalystMenu.phone,
+      address: catalystMenu.address,
+      menuItems: { create: catalystPizzaItems },
     },
   });
 

@@ -20,7 +20,14 @@ export async function POST(request: NextRequest) {
     }
 
     const user = users.findByEmail(email.trim().toLowerCase()) as
-      | { id: string; email: string; name: string; role: string; password: string }
+      | {
+          id: string;
+          email: string;
+          name: string;
+          role: string;
+          password: string;
+          mustChangePassword: number | boolean;
+        }
       | undefined;
 
     if (!user) {
@@ -40,6 +47,7 @@ export async function POST(request: NextRequest) {
         email: user.email,
         name: user.name,
         role: user.role,
+        mustChangePassword: user.mustChangePassword === 1 || user.mustChangePassword === true,
       },
     });
 
@@ -54,7 +62,7 @@ export async function POST(request: NextRequest) {
 
 export async function GET(request: NextRequest) {
   try {
-    const user = getSessionUser(request);
+    const user = getSessionUser(request, true);
     return NextResponse.json({ user });
   } catch (error) {
     console.error("Session lookup error:", error);

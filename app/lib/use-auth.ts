@@ -5,6 +5,7 @@ interface User {
   email: string;
   name: string;
   role: string;
+  mustChangePassword: boolean;
 }
 
 interface Session {
