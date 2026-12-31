@@ -18,6 +18,9 @@ async function main() {
   if (!restaurantColumns.some((column) => column.name === "address")) {
     db.exec("ALTER TABLE Restaurant ADD COLUMN address TEXT");
   }
+  if (!restaurantColumns.some((column) => column.name === "orderUrl")) {
+    db.exec("ALTER TABLE Restaurant ADD COLUMN orderUrl TEXT");
+  }
 
   function createRestaurant(id, name, menuUrl, contact = {}) {
     const existing = db.prepare("SELECT id FROM Restaurant WHERE name = ?").get(name);
@@ -29,8 +32,8 @@ async function main() {
       return existing.id;
     }
     db.prepare(
-      "INSERT INTO Restaurant (id, name, menuUrl, phone, address, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
-    ).run(id, name, menuUrl || null, contact.phone || null, contact.address || null);
+      "INSERT INTO Restaurant (id, name, menuUrl, orderUrl, phone, address, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
+    ).run(id, name, menuUrl || null, contact.orderUrl || null, contact.phone || null, contact.address || null);
     return id;
   }
 

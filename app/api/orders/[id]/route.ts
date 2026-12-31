@@ -119,13 +119,17 @@ export async function DELETE(
 ) {
   try {
     const session = getSessionUser(request);
-    if (!session || session.role !== "admin") {
+    if (!session) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
     const { id } = await params;
-    if (!orders.findById(id)) {
+    const order = orders.findById(id) as { userId: string } | undefined;
+    if (!order) {
       return NextResponse.json({ error: "Order not found" }, { status: 404 });
+    }
+    if (session.role !== "admin" && order.userId !== session.id) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
     orders.delete(id);

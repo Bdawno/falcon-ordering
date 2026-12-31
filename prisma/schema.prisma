@@ -22,6 +22,7 @@ model Restaurant {
   id        String     @id @default(cuid())
   name      String     @unique
   menuUrl   String?
+  orderUrl  String?
   phone     String?
   address   String?
   menuItems MenuItem[]

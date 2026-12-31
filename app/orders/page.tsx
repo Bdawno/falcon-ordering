@@ -29,6 +29,7 @@ interface SelectedRestaurant {
   name: string;
   address?: string | null;
   phone?: string | null;
+  orderUrl?: string | null;
 }
 
 export default function OrdersPage() {
@@ -36,13 +37,17 @@ export default function OrdersPage() {
   const router = useRouter();
   const [employees, setEmployees] = useState<EmployeeOrderStatus[]>([]);
   const [updatingOfficeStatus, setUpdatingOfficeStatus] = useState<string | null>(null);
+  const [removingOwnOrder, setRemovingOwnOrder] = useState(false);
   const [loading, setLoading] = useState(true);
   const [selectedRestaurant, setSelectedRestaurant] = useState<SelectedRestaurant | null>(null);
   const [restaurantLoading, setRestaurantLoading] = useState(true);
   const [restaurantLoadFailed, setRestaurantLoadFailed] = useState(false);
   const sortedEmployees = [...employees].sort(
-    (first, second) => Number(first.outOfOffice) - Number(second.outOfOffice)
+    (first, second) =>
+      Number(first.outOfOffice) - Number(second.outOfOffice) ||
+      first.name.localeCompare(second.name, undefined, { sensitivity: "base" })
   );
+  const currentUserEmployee = employees.find((employee) => employee.id === session?.user?.id);
 
   const fetchEmployees = useCallback(async () => {
     try {
@@ -102,6 +107,92 @@ export default function OrdersPage() {
     }
   };
 
+  const handleRemoveOwnOrder = async () => {
+    const orderId = currentUserEmployee?.latestOrderDetails?.id;
+    if (!orderId || !confirm("Are you sure you want to remove your order?")) return;
+
+    setRemovingOwnOrder(true);
+    try {
+      const response = await fetch(`/api/orders/${orderId}`, { method: "DELETE" });
+      if (!response.ok) {
+        const error = await response.json();
+        alert("Failed to remove your order: " + error.error);
+        return;
+      }
+      await fetchEmployees();
+    } catch (error) {
+      console.error("Error removing your order:", error);
+      alert("An error occurred while removing your order");
+    } finally {
+      setRemovingOwnOrder(false);
+    }
+  };
+
+  const renderEmployeeRow = (employee: EmployeeOrderStatus, highlightCurrentUser = false) => (
+    <tr
+      key={employee.id}
+      className={`${employee.outOfOffice
+        ? "out-of-office-row orders-print-exclude line-through decoration-2 decoration-black bg-gray-300 opacity-70"
+        : highlightCurrentUser && employee.id === session?.user?.id
+          ? "bg-indigo-50"
+          : "hover:bg-gray-50"} ${employee.latestOrderDetails ? "" : "orders-print-exclude"}`}
+    >
+      <td className="px-6 py-4 whitespace-nowrap">
+        <div className={`text-sm font-medium ${employee.outOfOffice ? "text-gray-500" : "text-gray-900"}`}>
+          {employee.name}
+          {highlightCurrentUser && employee.id === session?.user?.id && (
+            <span className="ml-2 text-xs font-semibold text-indigo-600">You</span>
+          )}
+        </div>
+      </td>
+      <td className="px-6 py-4">
+        {employee.latestOrderDetails ? (
+          <div>
+            <p className="text-sm font-medium text-gray-900 mb-1">
+              {employee.latestOrderDetails.restaurant}
+            </p>
+            <ul className="space-y-1">
+              {employee.latestOrderDetails.items.map((item) => (
+                <li key={item.id} className="text-sm text-gray-600">
+                  {item.quantity}x {item.menuItem.name}
+                  {item.specialRequests && (
+                    <span className="text-gray-500 italic"> - {item.specialRequests}</span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : (
+          <span className="text-sm text-gray-500">No order</span>
+        )}
+      </td>
+      <td className="orders-office-status-column px-6 py-4 whitespace-nowrap">
+        {session?.user?.role === "admin" || employee.id === session?.user?.id ? (
+          <button
+            type="button"
+            onClick={() => handleToggleOfficeStatus(employee.id, employee.outOfOffice)}
+            disabled={updatingOfficeStatus === employee.id}
+            className={`orders-office-status px-3 py-1 inline-flex text-xs leading-5 font-medium rounded disabled:opacity-50 ${
+              employee.outOfOffice
+                ? "bg-red-100 text-red-800 hover:bg-red-200"
+                : "bg-green-100 text-green-800 hover:bg-green-200"
+            }`}
+          >
+            {employee.outOfOffice ? "Out of Office" : "In Office"}
+          </button>
+        ) : (
+          <span className={`orders-office-status px-3 py-1 inline-flex text-xs leading-5 font-medium rounded ${
+            employee.outOfOffice
+              ? "bg-red-100 text-red-800"
+              : "bg-green-100 text-green-800"
+          }`}>
+            {employee.outOfOffice ? "Out of Office" : "In Office"}
+          </span>
+        )}
+      </td>
+    </tr>
+  );
+
   useEffect(() => {
     if (!isLoading && !session?.user) {
       router.push("/login");
@@ -127,7 +218,7 @@ export default function OrdersPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="orders-dashboard min-h-screen bg-gray-50">
       {/* Header */}
       <header className="bg-white shadow">
         <div className="mx-auto max-w-6xl px-6 py-4 flex justify-between items-center">
@@ -154,7 +245,7 @@ export default function OrdersPage() {
 
       <main className="mx-auto max-w-6xl px-6 py-8">
         {/* Navigation */}
-        <div className="mb-8 flex gap-4">
+        <div className="orders-screen-only mb-8 flex gap-4">
           <Link
             href="/orders/new"
             className="inline-block px-6 py-2 bg-indigo-600 text-white rounded-md hover:bg-indigo-700 font-medium"
@@ -169,9 +260,22 @@ export default function OrdersPage() {
               Admin Dashboard
             </Link>
           )}
+          <button
+            type="button"
+            onClick={() => window.print()}
+            disabled={loading || restaurantLoading}
+            className="rounded-md border border-gray-300 bg-white px-6 py-2 font-medium text-gray-700 hover:bg-gray-100 disabled:opacity-50"
+          >
+            Print Orders
+          </button>
         </div>
 
-        <section className="mb-6 rounded-lg bg-white p-6 shadow">
+        <div className="orders-print-only mb-4">
+          <h1 className="text-xl font-bold text-gray-900">Falcon Northwest Orders</h1>
+          <p className="text-sm text-gray-600">{new Date().toLocaleDateString()}</p>
+        </div>
+
+        <section className="orders-print-selected mb-6 rounded-lg bg-white p-6 shadow">
           <h2 className="text-sm font-semibold uppercase tracking-wide text-gray-500">
             Selected Restaurant
           </h2>
@@ -197,6 +301,16 @@ export default function OrdersPage() {
               {selectedRestaurant.phone}
             </a>
           )}
+          {session?.user?.role === "admin" && selectedRestaurant?.orderUrl && (
+            <a
+              href={selectedRestaurant.orderUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="orders-screen-only mt-3 inline-block rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+            >
+              Order Online
+            </a>
+          )}
         </section>
 
         {loading ? (
@@ -208,83 +322,54 @@ export default function OrdersPage() {
             {session?.user?.role === "admin" ? "No employees found" : "No user information found"}
           </div>
         ) : (
-          <div className="bg-white rounded-lg shadow overflow-hidden">
-            <table className="min-w-full divide-y divide-gray-200">
-              <thead className="bg-gray-50">
-                <tr>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                    Name
-                  </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                    Order
-                  </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                    Office Status
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="bg-white divide-y divide-gray-200">
-                {sortedEmployees.map((employee) => (
-                  <tr
-                    key={employee.id}
-                    className={employee.outOfOffice
-                      ? "line-through decoration-2 decoration-black bg-gray-300 opacity-70"
-                      : "hover:bg-gray-50"}
-                  >
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <div className={`text-sm font-medium ${employee.outOfOffice ? "text-gray-500" : "text-gray-900"}`}>
-                        {employee.name}
-                      </div>
-                    </td>
-                    <td className="px-6 py-4">
-                      {employee.latestOrderDetails ? (
-                        <div>
-                          <p className="text-sm font-medium text-gray-900 mb-1">
-                            {employee.latestOrderDetails.restaurant}
-                          </p>
-                          <ul className="space-y-1">
-                            {employee.latestOrderDetails.items.map((item) => (
-                              <li key={item.id} className="text-sm text-gray-600">
-                                {item.quantity}x {item.menuItem.name}
-                                {item.specialRequests && (
-                                  <span className="text-gray-500 italic"> - {item.specialRequests}</span>
-                                )}
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      ) : (
-                        <span className="text-sm text-gray-500">No order</span>
-                      )}
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      {session?.user?.role === "admin" || employee.id === session?.user?.id ? (
-                        <button
-                          type="button"
-                          onClick={() => handleToggleOfficeStatus(employee.id, employee.outOfOffice)}
-                          disabled={updatingOfficeStatus === employee.id}
-                          className={`px-3 py-1 inline-flex text-xs leading-5 font-medium rounded disabled:opacity-50 ${
-                            employee.outOfOffice
-                              ? "bg-red-100 text-red-800 hover:bg-red-200"
-                              : "bg-green-100 text-green-800 hover:bg-green-200"
-                          }`}
-                        >
-                          {employee.outOfOffice ? "Out of Office" : "In Office"}
-                        </button>
-                      ) : (
-                        <span className={`px-3 py-1 inline-flex text-xs leading-5 font-medium rounded ${
-                          employee.outOfOffice
-                            ? "bg-red-100 text-red-800"
-                            : "bg-green-100 text-green-800"
-                        }`}>
-                          {employee.outOfOffice ? "Out of Office" : "In Office"}
-                        </span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="space-y-6">
+            {currentUserEmployee && (
+              <section className="orders-print-your-order orders-print-table overflow-hidden rounded-lg bg-white shadow">
+                <div className="flex items-center justify-between px-6 pt-5">
+                  <h2 className="text-lg font-semibold text-gray-900">Your Order</h2>
+                  {currentUserEmployee.latestOrderDetails && (
+                    <button
+                      type="button"
+                      onClick={handleRemoveOwnOrder}
+                      disabled={removingOwnOrder}
+                      className="orders-screen-only rounded-md border border-red-300 px-3 py-1.5 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
+                    >
+                      {removingOwnOrder ? "Removing..." : "Remove Order"}
+                    </button>
+                  )}
+                </div>
+                <table className="min-w-full divide-y divide-gray-200">
+                  <thead className="bg-gray-50">
+                    <tr>
+                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Name</th>
+                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Order</th>
+                      <th className="orders-office-status-column px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Office Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-200">
+                    {renderEmployeeRow(currentUserEmployee, true)}
+                  </tbody>
+                </table>
+              </section>
+            )}
+
+            {employees.length > 0 && (
+              <section className="orders-print-all-orders orders-print-table overflow-hidden rounded-lg bg-white shadow">
+                <h2 className="px-6 pt-5 text-lg font-semibold text-gray-900">All Orders</h2>
+                <table className="min-w-full divide-y divide-gray-200">
+                  <thead className="bg-gray-50">
+                    <tr>
+                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Name</th>
+                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Order</th>
+                      <th className="orders-office-status-column px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Office Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-200">
+                    {sortedEmployees.map((employee) => renderEmployeeRow(employee))}
+                  </tbody>
+                </table>
+              </section>
+            )}
           </div>
         )}
       </main>

@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Fragment, Suspense, useCallback, useEffect, useState } from "react";
 import { useAuth, logout } from "@/app/lib/use-auth";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -31,6 +31,7 @@ interface Order {
 interface Restaurant {
   id: string;
   name: string;
+  orderUrl?: string | null;
   phone?: string | null;
   address?: string | null;
   createdAt?: string;
@@ -73,13 +74,20 @@ function AdminDashboard() {
   const [loading, setLoading] = useState(true);
   const [newUser, setNewUser] = useState({ email: "", name: "", password: "", role: "employee" });
   const [creatingUser, setCreatingUser] = useState(false);
-  const [newRestaurant, setNewRestaurant] = useState({ name: "", menuUrl: "" });
+  const [newRestaurant, setNewRestaurant] = useState({ name: "", menuUrl: "", orderUrl: "" });
   const [creatingRestaurant, setCreatingRestaurant] = useState(false);
+  const [editingRestaurantUrlsId, setEditingRestaurantUrlsId] = useState<string | null>(null);
+  const [editRestaurantUrls, setEditRestaurantUrls] = useState({ menuUrl: "", orderUrl: "" });
+  const [savingRestaurantUrls, setSavingRestaurantUrls] = useState(false);
   const [updatingWeeklyRestaurant, setUpdatingWeeklyRestaurant] = useState(false);
   const [updatingUserStatus, setUpdatingUserStatus] = useState<string | null>(null);
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
   const [editFormData, setEditFormData] = useState({ name: "", email: "", role: "", password: "" });
   const [showCreatePassword, setShowCreatePassword] = useState(false);
+  const sortedUsers = [...users].sort((first, second) => {
+    const adminFirst = Number(second.role === "admin") - Number(first.role === "admin");
+    return adminFirst || first.name.localeCompare(second.name, undefined, { sensitivity: "base" });
+  });
   const weeklyOrders = weeklyRestaurant
     ? orders.filter((order) => order.restaurant.id === weeklyRestaurant.id)
     : [];
@@ -180,13 +188,14 @@ function AdminDashboard() {
         body: JSON.stringify({
           name: newRestaurant.name,
           menuUrl: newRestaurant.menuUrl.trim() || null,
+          orderUrl: newRestaurant.orderUrl.trim() || null,
         }),
       });
 
       if (response.ok) {
         const createdRestaurant = await response.json();
         setRestaurants([...restaurants, { ...createdRestaurant, menuItems: [], menuUrl: createdRestaurant.menuUrl || null }]);
-        setNewRestaurant({ name: "", menuUrl: "" });
+        setNewRestaurant({ name: "", menuUrl: "", orderUrl: "" });
         alert("Restaurant created successfully!");
       } else {
         const error = await response.json();
@@ -200,8 +209,59 @@ function AdminDashboard() {
     }
   };
 
+  const handleEditRestaurantUrls = (restaurant: Restaurant) => {
+    setEditingRestaurantUrlsId(restaurant.id);
+    setEditRestaurantUrls({
+      menuUrl: restaurant.menuUrl || "",
+      orderUrl: restaurant.orderUrl || "",
+    });
+  };
+
+  const handleSaveRestaurantUrls = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingRestaurantUrlsId) return;
+
+    setSavingRestaurantUrls(true);
+    try {
+      const response = await fetch(`/api/restaurants/${editingRestaurantUrlsId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          menuUrl: editRestaurantUrls.menuUrl.trim() || null,
+          orderUrl: editRestaurantUrls.orderUrl.trim() || null,
+        }),
+      });
+
+      if (response.ok) {
+        const updatedRestaurant = await response.json();
+        setRestaurants((current) => current.map((restaurant) =>
+          restaurant.id === editingRestaurantUrlsId
+            ? { ...restaurant, ...updatedRestaurant }
+            : restaurant
+        ));
+        setWeeklyRestaurant((current) =>
+          current?.id === editingRestaurantUrlsId
+            ? { ...current, ...updatedRestaurant }
+            : current
+        );
+        setEditingRestaurantUrlsId(null);
+      } else {
+        const error = await response.json();
+        alert("Failed to update restaurant URLs: " + error.error);
+      }
+    } catch (error) {
+      console.error("Error updating restaurant URLs:", error);
+      alert("An error occurred while updating restaurant URLs");
+    } finally {
+      setSavingRestaurantUrls(false);
+    }
+  };
+
   const handleDeleteRestaurant = async (restaurantId: string) => {
-    if (!confirm("Are you sure you want to delete this restaurant? All menu items will be deleted.")) {
+    if (!confirm("Delete this restaurant, its menu items, and all associated orders? This cannot be undone.")) {
+      return;
+    }
+    if (!confirm("Are you sure? This will permanently delete the restaurant's menu and order history.")) {
       return;
     }
 
@@ -349,6 +409,35 @@ function AdminDashboard() {
   const handleCancelEdit = () => {
     setEditingUserId(null);
     setEditFormData({ name: "", email: "", role: "", password: "" });
+  };
+
+  const handleDeleteUser = async (user: User) => {
+    if (user.id === session?.user?.id) {
+      return;
+    }
+    if (!confirm(`Delete ${user.name}, their account, and all associated orders? This cannot be undone.`)) {
+      return;
+    }
+    if (!confirm(`Are you sure? This will permanently delete ${user.name}'s account and order history.`)) {
+      return;
+    }
+
+    try {
+      const response = await fetch(`/api/users/${user.id}`, { method: "DELETE" });
+      if (response.ok) {
+        setUsers((currentUsers) => currentUsers.filter((currentUser) => currentUser.id !== user.id));
+        setOrders((currentOrders) => currentOrders.filter((order) => order.user.email !== user.email));
+        if (editingUserId === user.id) {
+          handleCancelEdit();
+        }
+      } else {
+        const error = await response.json();
+        alert("Failed to delete user: " + error.error);
+      }
+    } catch (error) {
+      console.error("Error deleting user:", error);
+      alert("An error occurred while deleting the user");
+    }
   };
 
   const getRoleColor = (role: string) => {
@@ -576,7 +665,7 @@ function AdminDashboard() {
                   placeholder="Restaurant Name"
                   value={newRestaurant.name}
                   onChange={(e) => setNewRestaurant({ ...newRestaurant, name: e.target.value })}
-                  className="flex-1 px-3 py-2 border border-gray-300 rounded-md text-sm placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                  className="flex-1 px-3 py-2 border border-gray-300 rounded-md text-sm placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-gray-900"
                   required
                   disabled={creatingRestaurant}
                 />
@@ -585,7 +674,15 @@ function AdminDashboard() {
                   placeholder="Official menu URL (optional)"
                   value={newRestaurant.menuUrl}
                   onChange={(e) => setNewRestaurant({ ...newRestaurant, menuUrl: e.target.value })}
-                  className="flex-1 px-3 py-2 border border-gray-300 rounded-md text-sm placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                  className="flex-1 px-3 py-2 border border-gray-300 rounded-md text-sm placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-gray-900"
+                  disabled={creatingRestaurant}
+                />
+                <input
+                  type="url"
+                  placeholder="Order Online URL (optional)"
+                  value={newRestaurant.orderUrl}
+                  onChange={(e) => setNewRestaurant({ ...newRestaurant, orderUrl: e.target.value })}
+                  className="flex-1 px-3 py-2 border border-gray-300 rounded-md text-sm placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-gray-900"
                   disabled={creatingRestaurant}
                 />
                 <button
@@ -624,7 +721,8 @@ function AdminDashboard() {
                   </thead>
                   <tbody className="divide-y divide-gray-200">
                     {restaurants.map((restaurant) => (
-                      <tr key={restaurant.id}>
+                      <Fragment key={restaurant.id}>
+                      <tr>
                         <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
                           <div className="flex items-center gap-2">
                             <span>{restaurant.name}</span>
@@ -643,6 +741,13 @@ function AdminDashboard() {
                         </td>
                         <td className="px-6 py-4 whitespace-nowrap text-sm">
                           <div className="flex gap-4">
+                            <button
+                              type="button"
+                              onClick={() => handleEditRestaurantUrls(restaurant)}
+                              className="cursor-pointer text-indigo-600 hover:text-indigo-700 font-medium"
+                            >
+                              Edit URLs
+                            </button>
                             <Link
                               href={`/admin/restaurants/${restaurant.id}/menu`}
                               className="text-indigo-600 hover:text-indigo-700 font-medium"
@@ -658,6 +763,48 @@ function AdminDashboard() {
                           </div>
                         </td>
                       </tr>
+                      {editingRestaurantUrlsId === restaurant.id && (
+                        <tr>
+                          <td colSpan={4} className="bg-gray-50 px-6 py-4">
+                            <form onSubmit={handleSaveRestaurantUrls} className="flex flex-wrap items-center gap-3">
+                              <input
+                                type="url"
+                                aria-label={`${restaurant.name} official menu URL`}
+                                placeholder="Official menu URL (optional)"
+                                value={editRestaurantUrls.menuUrl}
+                                onChange={(e) => setEditRestaurantUrls({ ...editRestaurantUrls, menuUrl: e.target.value })}
+                                className="min-w-64 flex-1 rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 placeholder-gray-400"
+                                disabled={savingRestaurantUrls}
+                              />
+                              <input
+                                type="url"
+                                aria-label={`${restaurant.name} order online URL`}
+                                placeholder="Order Online URL (optional)"
+                                value={editRestaurantUrls.orderUrl}
+                                onChange={(e) => setEditRestaurantUrls({ ...editRestaurantUrls, orderUrl: e.target.value })}
+                                className="min-w-64 flex-1 rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 placeholder-gray-400"
+                                disabled={savingRestaurantUrls}
+                              />
+                              <button
+                                type="submit"
+                                disabled={savingRestaurantUrls}
+                                className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+                              >
+                                {savingRestaurantUrls ? "Saving..." : "Save URLs"}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingRestaurantUrlsId(null)}
+                                disabled={savingRestaurantUrls}
+                                className="rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100 disabled:opacity-50"
+                              >
+                                Cancel
+                              </button>
+                            </form>
+                          </td>
+                        </tr>
+                      )}
+                      </Fragment>
                     ))}
                   </tbody>
                 </table>
@@ -833,7 +980,7 @@ function AdminDashboard() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-200">
-                  {users.map((user) => (
+                  {sortedUsers.map((user) => (
                     <tr key={user.id}>
                       <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
                         {user.name}
@@ -864,13 +1011,24 @@ function AdminDashboard() {
                         {new Date(user.createdAt).toLocaleDateString()}
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap text-sm">
-                        <button
-                          onClick={() => handleEditUser(user)}
-                          disabled={editingUserId !== null}
-                          className="px-3 py-1 text-xs font-medium text-indigo-600 border border-indigo-600 rounded hover:bg-indigo-50 disabled:opacity-50 disabled:cursor-not-allowed"
-                        >
-                          Edit
-                        </button>
+                        <div className="flex gap-3">
+                          <button
+                            onClick={() => handleEditUser(user)}
+                            disabled={editingUserId !== null}
+                            className="px-3 py-1 text-xs font-medium text-indigo-600 border border-indigo-600 rounded hover:bg-indigo-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteUser(user)}
+                            disabled={editingUserId !== null || user.id === session?.user?.id}
+                            title={user.id === session?.user?.id ? "You cannot delete your own account" : undefined}
+                            className="px-3 py-1 text-xs font-medium text-red-600 border border-red-600 rounded hover:bg-red-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                          >
+                            Delete
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}

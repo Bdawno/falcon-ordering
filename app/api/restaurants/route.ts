@@ -34,13 +34,32 @@ export async function POST(request: NextRequest) {
     }
 
     const body: unknown = await request.json();
-    const { name, menuUrl } = body as { name?: unknown; menuUrl?: unknown };
+    const { name, menuUrl, orderUrl } = body as {
+      name?: unknown;
+      menuUrl?: unknown;
+      orderUrl?: unknown;
+    };
+    const normalizedOrderUrl = typeof orderUrl === "string" && orderUrl.trim()
+      ? orderUrl.trim()
+      : null;
     if (
       typeof name !== "string" ||
       !name.trim() ||
-      (menuUrl !== undefined && menuUrl !== null && typeof menuUrl !== "string")
+      (menuUrl !== undefined && menuUrl !== null && typeof menuUrl !== "string") ||
+      (orderUrl !== undefined && orderUrl !== null && typeof orderUrl !== "string")
     ) {
       return NextResponse.json({ error: "Invalid restaurant data" }, { status: 400 });
+    }
+
+    if (normalizedOrderUrl) {
+      try {
+        const parsedOrderUrl = new URL(normalizedOrderUrl);
+        if (parsedOrderUrl.protocol !== "http:" && parsedOrderUrl.protocol !== "https:") {
+          throw new Error("Invalid protocol");
+        }
+      } catch {
+        return NextResponse.json({ error: "Order Online URL must use HTTP or HTTPS" }, { status: 400 });
+      }
     }
 
     const id = randomUUID();
@@ -48,12 +67,14 @@ export async function POST(request: NextRequest) {
       id,
       name: name.trim(),
       menuUrl: typeof menuUrl === "string" && menuUrl.trim() ? menuUrl.trim() : null,
+      orderUrl: normalizedOrderUrl,
     });
 
     return NextResponse.json({
       id,
       name: name.trim(),
       menuUrl: typeof menuUrl === "string" && menuUrl.trim() ? menuUrl.trim() : null,
+      orderUrl: normalizedOrderUrl,
     });
   } catch (error) {
     console.error("Error creating restaurant:", error);

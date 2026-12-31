@@ -24,3 +24,129 @@ body {
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
 }
+
+.orders-print-only {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: landscape;
+    margin: 0.3in;
+  }
+
+  html:has(.orders-dashboard),
+  body:has(.orders-dashboard) {
+    background: #ffffff !important;
+    color: #111827 !important;
+  }
+
+  .orders-dashboard {
+    min-height: 0 !important;
+    background: #ffffff !important;
+  }
+
+  .orders-dashboard header,
+  .orders-screen-only,
+  .orders-print-only,
+  .orders-print-your-order {
+    display: none !important;
+  }
+
+  .orders-dashboard main {
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .orders-print-table {
+    border: 1px solid #d1d5db !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+  }
+
+  .orders-print-table {
+    overflow: visible !important;
+  }
+
+  .orders-print-selected {
+    display: block !important;
+    margin-bottom: 8px !important;
+    padding: 8px !important;
+    border: 1px solid #d1d5db !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    break-after: avoid-page;
+    page-break-after: avoid;
+  }
+
+  .orders-print-selected h2 {
+    color: #4b5563 !important;
+    font-size: 8pt !important;
+  }
+
+  .orders-print-selected > p {
+    margin-top: 2px !important;
+    color: #111827 !important;
+    font-size: 13pt !important;
+  }
+
+  .orders-print-selected a[href^="tel:"],
+  .orders-print-selected a[href*="google.com/maps"] {
+    color: #111827 !important;
+    text-decoration: none !important;
+  }
+
+  .orders-print-all-orders {
+    zoom: 0.72;
+  }
+
+  .orders-print-all-orders h2 {
+    padding: 0 0 5px !important;
+    font-size: 13pt !important;
+  }
+
+  .orders-print-table table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  .orders-print-table thead {
+    display: table-header-group;
+  }
+
+  .orders-print-table tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .orders-print-table th,
+  .orders-print-table td {
+    padding: 3px 5px !important;
+    border-bottom: 1px solid #d1d5db !important;
+    color: #111827 !important;
+    font-size: 8pt !important;
+    line-height: 1.15 !important;
+  }
+
+  .orders-print-table th {
+    background: #f3f4f6 !important;
+  }
+
+  .orders-office-status {
+    border: 0 !important;
+    padding: 0 !important;
+    background: transparent !important;
+    color: #111827 !important;
+  }
+
+  .orders-office-status-column,
+  .orders-print-exclude {
+    display: none !important;
+  }
+
+  .orders-print-table .out-of-office-row {
+    background: #e5e7eb !important;
+    opacity: 1 !important;
+  }
+}

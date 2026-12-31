@@ -2,6 +2,65 @@ import { restaurants } from "@/app/lib/db";
 import { NextResponse, NextRequest } from "next/server";
 import { getSessionUser } from "@/app/lib/session";
 
+export async function PATCH(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const session = getSessionUser(request);
+    if (!session || session.role !== "admin") {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const body: unknown = await request.json();
+    if (!body || typeof body !== "object") {
+      return NextResponse.json({ error: "Invalid restaurant URLs" }, { status: 400 });
+    }
+
+    const { menuUrl, orderUrl } = body as { menuUrl?: unknown; orderUrl?: unknown };
+    if (
+      (menuUrl !== undefined && menuUrl !== null && typeof menuUrl !== "string") ||
+      (orderUrl !== undefined && orderUrl !== null && typeof orderUrl !== "string")
+    ) {
+      return NextResponse.json({ error: "Invalid restaurant URLs" }, { status: 400 });
+    }
+
+    const normalizeUrl = (value: string | null | undefined) => {
+      const url = typeof value === "string" ? value.trim() : "";
+      if (!url) return null;
+      const parsed = new URL(url);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        throw new Error("URLs must use HTTP or HTTPS");
+      }
+      return url;
+    };
+
+    let normalizedMenuUrl: string | null;
+    let normalizedOrderUrl: string | null;
+    try {
+      normalizedMenuUrl = normalizeUrl(menuUrl as string | null | undefined);
+      normalizedOrderUrl = normalizeUrl(orderUrl as string | null | undefined);
+    } catch {
+      return NextResponse.json({ error: "URLs must use HTTP or HTTPS" }, { status: 400 });
+    }
+
+    const { id } = await params;
+    const result = restaurants.updateUrls(id, normalizedMenuUrl, normalizedOrderUrl);
+    if (result.changes === 0) {
+      return NextResponse.json({ error: "Restaurant not found" }, { status: 404 });
+    }
+
+    return NextResponse.json({
+      id,
+      menuUrl: normalizedMenuUrl,
+      orderUrl: normalizedOrderUrl,
+    });
+  } catch (error) {
+    console.error("Error updating restaurant URLs:", error);
+    return NextResponse.json({ error: "Failed to update restaurant URLs" }, { status: 500 });
+  }
+}
+
 export async function DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }

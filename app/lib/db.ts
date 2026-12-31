@@ -25,6 +25,7 @@ export function initializeDatabase() {
       id TEXT PRIMARY KEY,
       name TEXT UNIQUE NOT NULL,
       menuUrl TEXT,
+      orderUrl TEXT,
       phone TEXT,
       address TEXT,
       createdAt DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -88,6 +89,9 @@ export function initializeDatabase() {
   if (!restaurantColumns.some((column) => column.name === "address")) {
     db.exec("ALTER TABLE Restaurant ADD COLUMN address TEXT");
   }
+  if (!restaurantColumns.some((column) => column.name === "orderUrl")) {
+    db.exec("ALTER TABLE Restaurant ADD COLUMN orderUrl TEXT");
+  }
 }
 
 // Helper functions for CRUD operations
@@ -117,6 +121,21 @@ export const users = {
   updatePassword: (id: string, password: string, mustChangePassword = true) => {
     const stmt = db.prepare("UPDATE User SET password = ?, mustChangePassword = ? WHERE id = ?");
     return stmt.run(password, mustChangePassword ? 1 : 0, id);
+  },
+  delete: (userId: string) => {
+    return db.transaction(() => {
+      const deleteUser = db.prepare("DELETE FROM User WHERE id = ?");
+      if (!db.prepare("SELECT id FROM User WHERE id = ?").get(userId)) {
+        return deleteUser.run(userId);
+      }
+
+      db.prepare(`
+        DELETE FROM OrderItem
+        WHERE orderId IN (SELECT id FROM "Order" WHERE userId = ?)
+      `).run(userId);
+      db.prepare('DELETE FROM "Order" WHERE userId = ?').run(userId);
+      return deleteUser.run(userId);
+    })();
   },
   update: (id: string, data: { name?: string; email?: string; role?: string }) => {
     const updates: string[] = [];
@@ -148,13 +167,21 @@ export const restaurants = {
     id: string;
     name: string;
     menuUrl?: string | null;
+    orderUrl?: string | null;
     phone?: string | null;
     address?: string | null;
   }) => {
     const stmt = db.prepare(
-      "INSERT INTO Restaurant (id, name, menuUrl, phone, address) VALUES (?, ?, ?, ?, ?)"
+      "INSERT INTO Restaurant (id, name, menuUrl, orderUrl, phone, address) VALUES (?, ?, ?, ?, ?, ?)"
     );
-    return stmt.run(data.id, data.name, data.menuUrl || null, data.phone || null, data.address || null);
+    return stmt.run(
+      data.id,
+      data.name,
+      data.menuUrl || null,
+      data.orderUrl || null,
+      data.phone || null,
+      data.address || null
+    );
   },
   findAll: () => {
     const stmt = db.prepare("SELECT * FROM Restaurant ORDER BY name");
@@ -166,9 +193,36 @@ export const restaurants = {
     const menuItems = db.prepare("SELECT * FROM MenuItem WHERE restaurantId = ? ORDER BY name").all(restaurantId);
     return { ...restaurant, menuItems };
   },
+  updateUrls: (restaurantId: string, menuUrl: string | null, orderUrl: string | null) => {
+    return db.prepare("UPDATE Restaurant SET menuUrl = ?, orderUrl = ? WHERE id = ?")
+      .run(menuUrl, orderUrl, restaurantId);
+  },
   delete: (restaurantId: string) => {
-    const stmt = db.prepare("DELETE FROM Restaurant WHERE id = ?");
-    return stmt.run(restaurantId);
+    return db.transaction(() => {
+      const deleteRestaurant = db.prepare("DELETE FROM Restaurant WHERE id = ?");
+      if (!db.prepare("SELECT id FROM Restaurant WHERE id = ?").get(restaurantId)) {
+        return deleteRestaurant.run(restaurantId);
+      }
+
+      db.prepare(`
+        DELETE FROM OrderItem
+        WHERE orderId IN (SELECT id FROM "Order" WHERE restaurantId = ?)
+      `).run(restaurantId);
+      db.prepare('DELETE FROM "Order" WHERE restaurantId = ?').run(restaurantId);
+      db.prepare("DELETE FROM MenuItem WHERE restaurantId = ?").run(restaurantId);
+
+      const weeklyRestaurant = db.prepare(
+        "SELECT value FROM Setting WHERE key = ?"
+      ).get("weekly_restaurant_id") as { value: string } | undefined;
+      if (weeklyRestaurant?.value === restaurantId) {
+        db.prepare("DELETE FROM Setting WHERE key IN (?, ?)").run(
+          "weekly_restaurant_id",
+          "weekly_restaurant_reset_at"
+        );
+      }
+
+      return deleteRestaurant.run(restaurantId);
+    })();
   },
 };
 
