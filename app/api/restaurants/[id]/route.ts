@@ -14,15 +14,22 @@ export async function PATCH(
 
     const body: unknown = await request.json();
     if (!body || typeof body !== "object") {
-      return NextResponse.json({ error: "Invalid restaurant URLs" }, { status: 400 });
+      return NextResponse.json({ error: "Invalid restaurant details" }, { status: 400 });
     }
 
-    const { menuUrl, orderUrl } = body as { menuUrl?: unknown; orderUrl?: unknown };
+    const { menuUrl, orderUrl, address, phone } = body as {
+      menuUrl?: unknown;
+      orderUrl?: unknown;
+      address?: unknown;
+      phone?: unknown;
+    };
     if (
       (menuUrl !== undefined && menuUrl !== null && typeof menuUrl !== "string") ||
-      (orderUrl !== undefined && orderUrl !== null && typeof orderUrl !== "string")
+      (orderUrl !== undefined && orderUrl !== null && typeof orderUrl !== "string") ||
+      (address !== undefined && address !== null && typeof address !== "string") ||
+      (phone !== undefined && phone !== null && typeof phone !== "string")
     ) {
-      return NextResponse.json({ error: "Invalid restaurant URLs" }, { status: 400 });
+      return NextResponse.json({ error: "Invalid restaurant details" }, { status: 400 });
     }
 
     const normalizeUrl = (value: string | null | undefined) => {
@@ -44,8 +51,18 @@ export async function PATCH(
       return NextResponse.json({ error: "URLs must use HTTP or HTTPS" }, { status: 400 });
     }
 
+    const normalizedAddress = typeof address === "string" && address.trim() ? address.trim() : null;
+    const normalizedPhone = typeof phone === "string" && phone.trim() ? phone.trim() : null;
     const { id } = await params;
-    const result = restaurants.updateUrls(id, normalizedMenuUrl, normalizedOrderUrl);
+    const result = restaurants.updateDetails(id, {
+      menuUrl: normalizedMenuUrl,
+      orderUrl: normalizedOrderUrl,
+      ...(address !== undefined ? { address: normalizedAddress } : {}),
+      ...(phone !== undefined ? { phone: normalizedPhone } : {}),
+    });
+    if (!result) {
+      return NextResponse.json({ error: "No restaurant details supplied" }, { status: 400 });
+    }
     if (result.changes === 0) {
       return NextResponse.json({ error: "Restaurant not found" }, { status: 404 });
     }
@@ -54,6 +71,8 @@ export async function PATCH(
       id,
       menuUrl: normalizedMenuUrl,
       orderUrl: normalizedOrderUrl,
+      ...(address !== undefined ? { address: normalizedAddress } : {}),
+      ...(phone !== undefined ? { phone: normalizedPhone } : {}),
     });
   } catch (error) {
     console.error("Error updating restaurant URLs:", error);

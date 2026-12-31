@@ -74,11 +74,22 @@ function AdminDashboard() {
   const [loading, setLoading] = useState(true);
   const [newUser, setNewUser] = useState({ email: "", name: "", password: "", role: "employee" });
   const [creatingUser, setCreatingUser] = useState(false);
-  const [newRestaurant, setNewRestaurant] = useState({ name: "", menuUrl: "", orderUrl: "" });
+  const [newRestaurant, setNewRestaurant] = useState({
+    name: "",
+    menuUrl: "",
+    orderUrl: "",
+    address: "",
+    phone: "",
+  });
   const [creatingRestaurant, setCreatingRestaurant] = useState(false);
-  const [editingRestaurantUrlsId, setEditingRestaurantUrlsId] = useState<string | null>(null);
-  const [editRestaurantUrls, setEditRestaurantUrls] = useState({ menuUrl: "", orderUrl: "" });
-  const [savingRestaurantUrls, setSavingRestaurantUrls] = useState(false);
+  const [editingRestaurantId, setEditingRestaurantId] = useState<string | null>(null);
+  const [editRestaurantDetails, setEditRestaurantDetails] = useState({
+    menuUrl: "",
+    orderUrl: "",
+    address: "",
+    phone: "",
+  });
+  const [savingRestaurantDetails, setSavingRestaurantDetails] = useState(false);
   const [updatingWeeklyRestaurant, setUpdatingWeeklyRestaurant] = useState(false);
   const [updatingUserStatus, setUpdatingUserStatus] = useState<string | null>(null);
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
@@ -189,14 +200,40 @@ function AdminDashboard() {
           name: newRestaurant.name,
           menuUrl: newRestaurant.menuUrl.trim() || null,
           orderUrl: newRestaurant.orderUrl.trim() || null,
+          address: newRestaurant.address.trim() || null,
+          phone: newRestaurant.phone.trim() || null,
         }),
       });
 
       if (response.ok) {
         const createdRestaurant = await response.json();
-        setRestaurants([...restaurants, { ...createdRestaurant, menuItems: [], menuUrl: createdRestaurant.menuUrl || null }]);
-        setNewRestaurant({ name: "", menuUrl: "", orderUrl: "" });
-        alert("Restaurant created successfully!");
+        let importedMenuItems: MenuItem[] = [];
+        let importError: string | null = null;
+        if (createdRestaurant.menuUrl) {
+          try {
+            const importResponse = await fetch(`/api/restaurants/${createdRestaurant.id}/import-menu`, {
+              method: "POST",
+            });
+            const importResult = await importResponse.json();
+            if (importResponse.ok) {
+              importedMenuItems = importResult.items;
+            } else {
+              importError = importResult.error || "No menu items could be imported";
+            }
+          } catch {
+            importError = "The menu URL could not be reached";
+          }
+        }
+
+        setRestaurants([...restaurants, {
+          ...createdRestaurant,
+          menuItems: importedMenuItems,
+          menuUrl: createdRestaurant.menuUrl || null,
+        }]);
+        setNewRestaurant({ name: "", menuUrl: "", orderUrl: "", address: "", phone: "" });
+        alert(importError
+          ? `Restaurant created, but menu import failed: ${importError}`
+          : `Restaurant created successfully${importedMenuItems.length ? ` with ${importedMenuItems.length} imported menu items` : ""}!`);
       } else {
         const error = await response.json();
         alert("Failed to create restaurant: " + error.error);
@@ -209,51 +246,55 @@ function AdminDashboard() {
     }
   };
 
-  const handleEditRestaurantUrls = (restaurant: Restaurant) => {
-    setEditingRestaurantUrlsId(restaurant.id);
-    setEditRestaurantUrls({
+  const handleEditRestaurant = (restaurant: Restaurant) => {
+    setEditingRestaurantId(restaurant.id);
+    setEditRestaurantDetails({
       menuUrl: restaurant.menuUrl || "",
       orderUrl: restaurant.orderUrl || "",
+      address: restaurant.address || "",
+      phone: restaurant.phone || "",
     });
   };
 
-  const handleSaveRestaurantUrls = async (e: React.FormEvent) => {
+  const handleSaveRestaurantDetails = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingRestaurantUrlsId) return;
+    if (!editingRestaurantId) return;
 
-    setSavingRestaurantUrls(true);
+    setSavingRestaurantDetails(true);
     try {
-      const response = await fetch(`/api/restaurants/${editingRestaurantUrlsId}`, {
+      const response = await fetch(`/api/restaurants/${editingRestaurantId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          menuUrl: editRestaurantUrls.menuUrl.trim() || null,
-          orderUrl: editRestaurantUrls.orderUrl.trim() || null,
+          menuUrl: editRestaurantDetails.menuUrl.trim() || null,
+          orderUrl: editRestaurantDetails.orderUrl.trim() || null,
+          address: editRestaurantDetails.address.trim() || null,
+          phone: editRestaurantDetails.phone.trim() || null,
         }),
       });
 
       if (response.ok) {
         const updatedRestaurant = await response.json();
         setRestaurants((current) => current.map((restaurant) =>
-          restaurant.id === editingRestaurantUrlsId
+          restaurant.id === editingRestaurantId
             ? { ...restaurant, ...updatedRestaurant }
             : restaurant
         ));
         setWeeklyRestaurant((current) =>
-          current?.id === editingRestaurantUrlsId
+          current?.id === editingRestaurantId
             ? { ...current, ...updatedRestaurant }
             : current
         );
-        setEditingRestaurantUrlsId(null);
+        setEditingRestaurantId(null);
       } else {
         const error = await response.json();
-        alert("Failed to update restaurant URLs: " + error.error);
+        alert("Failed to update restaurant details: " + error.error);
       }
     } catch (error) {
-      console.error("Error updating restaurant URLs:", error);
-      alert("An error occurred while updating restaurant URLs");
+      console.error("Error updating restaurant details:", error);
+      alert("An error occurred while updating restaurant details");
     } finally {
-      setSavingRestaurantUrls(false);
+      setSavingRestaurantDetails(false);
     }
   };
 
@@ -659,13 +700,13 @@ function AdminDashboard() {
             {/* Create Restaurant Form */}
             <div className="bg-white rounded-lg shadow p-6">
               <h2 className="text-lg font-semibold text-gray-900 mb-4">Create New Restaurant</h2>
-              <form onSubmit={handleCreateRestaurant} className="flex gap-2">
+              <form onSubmit={handleCreateRestaurant} className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
                 <input
                   type="text"
                   placeholder="Restaurant Name"
                   value={newRestaurant.name}
                   onChange={(e) => setNewRestaurant({ ...newRestaurant, name: e.target.value })}
-                  className="flex-1 px-3 py-2 border border-gray-300 rounded-md text-sm placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-gray-900"
+                  className="w-full min-w-0 px-3 py-2 border border-gray-300 rounded-md text-sm placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-gray-900"
                   required
                   disabled={creatingRestaurant}
                 />
@@ -674,7 +715,7 @@ function AdminDashboard() {
                   placeholder="Official menu URL (optional)"
                   value={newRestaurant.menuUrl}
                   onChange={(e) => setNewRestaurant({ ...newRestaurant, menuUrl: e.target.value })}
-                  className="flex-1 px-3 py-2 border border-gray-300 rounded-md text-sm placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-gray-900"
+                  className="w-full min-w-0 px-3 py-2 border border-gray-300 rounded-md text-sm placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-gray-900"
                   disabled={creatingRestaurant}
                 />
                 <input
@@ -682,13 +723,29 @@ function AdminDashboard() {
                   placeholder="Order Online URL (optional)"
                   value={newRestaurant.orderUrl}
                   onChange={(e) => setNewRestaurant({ ...newRestaurant, orderUrl: e.target.value })}
-                  className="flex-1 px-3 py-2 border border-gray-300 rounded-md text-sm placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-gray-900"
+                  className="w-full min-w-0 px-3 py-2 border border-gray-300 rounded-md text-sm placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-gray-900"
+                  disabled={creatingRestaurant}
+                />
+                <input
+                  type="text"
+                  placeholder="Address (optional)"
+                  value={newRestaurant.address}
+                  onChange={(e) => setNewRestaurant({ ...newRestaurant, address: e.target.value })}
+                  className="w-full min-w-0 px-3 py-2 border border-gray-300 rounded-md text-sm placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-gray-900"
+                  disabled={creatingRestaurant}
+                />
+                <input
+                  type="tel"
+                  placeholder="Phone number (optional)"
+                  value={newRestaurant.phone}
+                  onChange={(e) => setNewRestaurant({ ...newRestaurant, phone: e.target.value })}
+                  className="w-full min-w-0 px-3 py-2 border border-gray-300 rounded-md text-sm placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-gray-900"
                   disabled={creatingRestaurant}
                 />
                 <button
                   type="submit"
                   disabled={creatingRestaurant}
-                  className="px-6 py-2 bg-indigo-600 text-white rounded-md font-medium hover:bg-indigo-700 disabled:opacity-50"
+                  className="w-full px-6 py-2 bg-indigo-600 text-white rounded-md font-medium hover:bg-indigo-700 disabled:opacity-50"
                 >
                   {creatingRestaurant ? "Creating..." : "Create Restaurant"}
                 </button>
@@ -743,10 +800,10 @@ function AdminDashboard() {
                           <div className="flex gap-4">
                             <button
                               type="button"
-                              onClick={() => handleEditRestaurantUrls(restaurant)}
+                              onClick={() => handleEditRestaurant(restaurant)}
                               className="cursor-pointer text-indigo-600 hover:text-indigo-700 font-medium"
                             >
-                              Edit URLs
+                              Edit
                             </button>
                             <Link
                               href={`/admin/restaurants/${restaurant.id}/menu`}
@@ -763,39 +820,57 @@ function AdminDashboard() {
                           </div>
                         </td>
                       </tr>
-                      {editingRestaurantUrlsId === restaurant.id && (
+                      {editingRestaurantId === restaurant.id && (
                         <tr>
                           <td colSpan={4} className="bg-gray-50 px-6 py-4">
-                            <form onSubmit={handleSaveRestaurantUrls} className="flex flex-wrap items-center gap-3">
+                            <form onSubmit={handleSaveRestaurantDetails} className="flex flex-wrap items-center gap-3">
                               <input
                                 type="url"
                                 aria-label={`${restaurant.name} official menu URL`}
                                 placeholder="Official menu URL (optional)"
-                                value={editRestaurantUrls.menuUrl}
-                                onChange={(e) => setEditRestaurantUrls({ ...editRestaurantUrls, menuUrl: e.target.value })}
+                                value={editRestaurantDetails.menuUrl}
+                                onChange={(e) => setEditRestaurantDetails({ ...editRestaurantDetails, menuUrl: e.target.value })}
                                 className="min-w-64 flex-1 rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 placeholder-gray-400"
-                                disabled={savingRestaurantUrls}
+                                disabled={savingRestaurantDetails}
                               />
                               <input
                                 type="url"
                                 aria-label={`${restaurant.name} order online URL`}
                                 placeholder="Order Online URL (optional)"
-                                value={editRestaurantUrls.orderUrl}
-                                onChange={(e) => setEditRestaurantUrls({ ...editRestaurantUrls, orderUrl: e.target.value })}
+                                value={editRestaurantDetails.orderUrl}
+                                onChange={(e) => setEditRestaurantDetails({ ...editRestaurantDetails, orderUrl: e.target.value })}
                                 className="min-w-64 flex-1 rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 placeholder-gray-400"
-                                disabled={savingRestaurantUrls}
+                                disabled={savingRestaurantDetails}
+                              />
+                              <input
+                                type="text"
+                                aria-label={`${restaurant.name} address`}
+                                placeholder="Address (optional)"
+                                value={editRestaurantDetails.address}
+                                onChange={(e) => setEditRestaurantDetails({ ...editRestaurantDetails, address: e.target.value })}
+                                className="min-w-64 flex-1 rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 placeholder-gray-400"
+                                disabled={savingRestaurantDetails}
+                              />
+                              <input
+                                type="tel"
+                                aria-label={`${restaurant.name} phone number`}
+                                placeholder="Phone number (optional)"
+                                value={editRestaurantDetails.phone}
+                                onChange={(e) => setEditRestaurantDetails({ ...editRestaurantDetails, phone: e.target.value })}
+                                className="min-w-64 flex-1 rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 placeholder-gray-400"
+                                disabled={savingRestaurantDetails}
                               />
                               <button
                                 type="submit"
-                                disabled={savingRestaurantUrls}
+                                disabled={savingRestaurantDetails}
                                 className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
                               >
-                                {savingRestaurantUrls ? "Saving..." : "Save URLs"}
+                                {savingRestaurantDetails ? "Saving..." : "Save Changes"}
                               </button>
                               <button
                                 type="button"
-                                onClick={() => setEditingRestaurantUrlsId(null)}
-                                disabled={savingRestaurantUrls}
+                                onClick={() => setEditingRestaurantId(null)}
+                                disabled={savingRestaurantDetails}
                                 className="rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100 disabled:opacity-50"
                               >
                                 Cancel

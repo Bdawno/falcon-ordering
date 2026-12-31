@@ -34,10 +34,12 @@ export async function POST(request: NextRequest) {
     }
 
     const body: unknown = await request.json();
-    const { name, menuUrl, orderUrl } = body as {
+    const { name, menuUrl, orderUrl, address, phone } = body as {
       name?: unknown;
       menuUrl?: unknown;
       orderUrl?: unknown;
+      address?: unknown;
+      phone?: unknown;
     };
     const normalizedOrderUrl = typeof orderUrl === "string" && orderUrl.trim()
       ? orderUrl.trim()
@@ -46,7 +48,9 @@ export async function POST(request: NextRequest) {
       typeof name !== "string" ||
       !name.trim() ||
       (menuUrl !== undefined && menuUrl !== null && typeof menuUrl !== "string") ||
-      (orderUrl !== undefined && orderUrl !== null && typeof orderUrl !== "string")
+      (orderUrl !== undefined && orderUrl !== null && typeof orderUrl !== "string") ||
+      (address !== undefined && address !== null && typeof address !== "string") ||
+      (phone !== undefined && phone !== null && typeof phone !== "string")
     ) {
       return NextResponse.json({ error: "Invalid restaurant data" }, { status: 400 });
     }
@@ -68,6 +72,8 @@ export async function POST(request: NextRequest) {
       name: name.trim(),
       menuUrl: typeof menuUrl === "string" && menuUrl.trim() ? menuUrl.trim() : null,
       orderUrl: normalizedOrderUrl,
+      address: typeof address === "string" && address.trim() ? address.trim() : null,
+      phone: typeof phone === "string" && phone.trim() ? phone.trim() : null,
     });
 
     return NextResponse.json({
@@ -75,6 +81,8 @@ export async function POST(request: NextRequest) {
       name: name.trim(),
       menuUrl: typeof menuUrl === "string" && menuUrl.trim() ? menuUrl.trim() : null,
       orderUrl: normalizedOrderUrl,
+      address: typeof address === "string" && address.trim() ? address.trim() : null,
+      phone: typeof phone === "string" && phone.trim() ? phone.trim() : null,
     });
   } catch (error) {
     console.error("Error creating restaurant:", error);

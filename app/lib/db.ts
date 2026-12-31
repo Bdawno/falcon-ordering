@@ -193,9 +193,26 @@ export const restaurants = {
     const menuItems = db.prepare("SELECT * FROM MenuItem WHERE restaurantId = ? ORDER BY name").all(restaurantId);
     return { ...restaurant, menuItems };
   },
-  updateUrls: (restaurantId: string, menuUrl: string | null, orderUrl: string | null) => {
-    return db.prepare("UPDATE Restaurant SET menuUrl = ?, orderUrl = ? WHERE id = ?")
-      .run(menuUrl, orderUrl, restaurantId);
+  updateDetails: (
+    restaurantId: string,
+    details: {
+      menuUrl?: string | null;
+      orderUrl?: string | null;
+      address?: string | null;
+      phone?: string | null;
+    }
+  ) => {
+    const updates: string[] = [];
+    const values: Array<string | null> = [];
+    for (const field of ["menuUrl", "orderUrl", "address", "phone"] as const) {
+      if (details[field] !== undefined) {
+        updates.push(`${field} = ?`);
+        values.push(details[field] ?? null);
+      }
+    }
+    if (updates.length === 0) return null;
+    values.push(restaurantId);
+    return db.prepare(`UPDATE Restaurant SET ${updates.join(", ")} WHERE id = ?`).run(...values);
   },
   delete: (restaurantId: string) => {
     return db.transaction(() => {
